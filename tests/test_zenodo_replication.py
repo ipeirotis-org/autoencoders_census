@@ -497,6 +497,7 @@ class TestZenodoReplicationPackage(unittest.TestCase):
             out_dir = tmp / "out"
             rc = bzp.main([
                 "--mode", "blind",
+                "--omit-supplement-pdf",
                 "--code-repo", str(code_repo),
                 "--paper-repo", str(paper_repo),
                 "--output-dir", str(out_dir),
@@ -524,6 +525,7 @@ class TestZenodoReplicationPackage(unittest.TestCase):
             )
             rc_leak = bzp.main([
                 "--mode", "blind",
+                "--omit-supplement-pdf",
                 "--code-repo", str(code_repo),
                 "--paper-repo", str(paper_repo),
                 "--output-dir", str(out_dir),
