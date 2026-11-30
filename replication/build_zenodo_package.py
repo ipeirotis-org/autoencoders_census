@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Build a verified, upload-ready Zenodo replication package for:
 
-    "Learning to Pay Attention: Unsupervised Modeling of Attentive and
-     Inattentive Survey Respondents" (MIS Quarterly submission)
+    "Screening Survey Respondents Without Attention Checks: Unsupervised
+     Detection, Latent Validity, and Subgroup Fairness" (MIS Quarterly submission)
 
 Supports two modes:
   - camera-ready (default): Full Zenodo deposit bundle with author/affiliation
@@ -40,8 +40,8 @@ from typing import Dict, List, Optional, Tuple
 
 
 PAPER_TITLE = (
-    "Learning to Pay Attention: Unsupervised Modeling of Attentive and "
-    "Inattentive Survey Respondents"
+    "Screening Survey Respondents Without Attention Checks: "
+    "Unsupervised Detection, Latent Validity, and Subgroup Fairness"
 )
 
 # Files/directories copied from the code repo working tree (main branch).
@@ -181,12 +181,24 @@ SECRET_PATTERNS = [
 BLIND_FORBIDDEN_PATTERNS = [
     (re.compile(r"\bipeirotis\b", re.I), "author surname (Ipeirotis)"),
     (re.compile(r"\btriantafyllopoulos\b", re.I), "author surname (Triantafyllopoulos)"),
+    (re.compile(r"\bilias\b", re.I), "author given name (Ilias)"),
+    (re.compile(r"\bpanos\b", re.I), "author given name (Panos)"),
     (re.compile(r"\bnyu\b", re.I), "institution (NYU)"),
     (re.compile(r"\bstern\.nyu\.edu\b", re.I), "institutional domain"),
     (re.compile(r"\baletheia\b", re.I), "web demo brand name"),
     (re.compile(r"\bnew york university\b", re.I), "institution name"),
     (re.compile(r"\bstern school\b", re.I), "institution name"),
+    (re.compile(r"\blevina\b", re.I), "institutional colleague reference"),
     (re.compile(r"gs://autoencoders-census", re.I), "internal GCP bucket"),
+    (re.compile(r"\bautoencoders[_-]census\b", re.I), "internal repository/project name (autoencoders_census)"),
+    (re.compile(r"\binattentiveness[_-]paper\b", re.I), "internal repository name (inattentiveness_paper)"),
+    (re.compile(r"\bblue[_-]pencil\b", re.I), "internal repository name (blue-pencil)"),
+    (re.compile(r"claude-agent|gserviceaccount\.com", re.I), "GCP service account identifier"),
+    (re.compile(r"2603\.02427", re.I), "arXiv preprint identifier"),
+    (re.compile(r"learning to pay attention", re.I), "prior arXiv preprint title"),
+    (re.compile(r"can autoencoders replace attention checks", re.I), "prior conference title"),
+    (re.compile(r"\bisre-\d+", re.I), "prior journal manuscript ID"),
+    (re.compile(r"\bantigravity\b", re.I), "build host username"),
 ]
 
 
@@ -308,8 +320,13 @@ def sanitize_code_paths(code_root: Path, blind: bool) -> List[str]:
         )
         if old in txt:
             txt = txt.replace(old, new)
-            p3.write_text(txt, encoding="utf-8")
-            notes.append("Parameterized LaTeX output path in code/experiment_b/generate_detailed_tables_draft.py")
+        if blind:
+            txt = txt.replace(
+                "../inattentiveness_paper/sections/_regenerated_detailed_tables_draft.tex",
+                "outputs/_regenerated_detailed_tables_draft.tex",
+            )
+        p3.write_text(txt, encoding="utf-8")
+        notes.append("Parameterized LaTeX output path in code/experiment_b/generate_detailed_tables_draft.py")
 
     p_sim = code_root / "scripts" / "misq_revision" / "run_coherence_sim.py"
     if p_sim.exists():
@@ -321,8 +338,13 @@ def sanitize_code_paths(code_root: Path, blind: bool) -> List[str]:
         )
         if old in txt and "os.makedirs(os.path.dirname(os.path.abspath(OUT_FIG))" not in txt:
             txt = txt.replace(old, new)
-            p_sim.write_text(txt, encoding="utf-8")
-            notes.append("Added parent directory creation before savefig in code/scripts/misq_revision/run_coherence_sim.py")
+        if blind:
+            txt = txt.replace(
+                'os.path.join(REPO, "..", "inattentiveness_paper")',
+                'os.path.join(REPO, "..", "outputs")',
+            )
+        p_sim.write_text(txt, encoding="utf-8")
+        notes.append("Parameterized output path in code/scripts/misq_revision/run_coherence_sim.py")
 
     p_snap_fig = code_root / "scripts" / "misq_revision" / "generate_snap_figures.py"
     if p_snap_fig.exists():
@@ -331,8 +353,22 @@ def sanitize_code_paths(code_root: Path, blind: bool) -> List[str]:
         new = old + '\nos.makedirs(FIG_DIR, exist_ok=True)'
         if old in txt and "os.makedirs(FIG_DIR, exist_ok=True)" not in txt:
             txt = txt.replace(old, new, 1)
-            p_snap_fig.write_text(txt, encoding="utf-8")
-            notes.append("Added FIG_DIR directory creation in code/scripts/misq_revision/generate_snap_figures.py")
+        if blind:
+            txt = txt.replace(
+                'os.path.join(SCRIPT_DIR, "..", "..", "..", "inattentiveness_paper")',
+                'os.path.join(SCRIPT_DIR, "..", "..", "..", "outputs")',
+            )
+        p_snap_fig.write_text(txt, encoding="utf-8")
+        notes.append("Parameterized output path in code/scripts/misq_revision/generate_snap_figures.py")
+
+    p_upd_fig = code_root / "scripts" / "misq_revision" / "update_figures.py"
+    if p_upd_fig.exists() and blind:
+        txt = p_upd_fig.read_text(encoding="utf-8")
+        txt = txt.replace(
+            'os.path.join(SCRIPT_DIR, "..", "..", "..", "inattentiveness_paper")',
+            'os.path.join(SCRIPT_DIR, "..", "..", "..", "outputs")',
+        )
+        p_upd_fig.write_text(txt, encoding="utf-8")
 
     for sh_path in sorted((code_root / "experiment_b").glob("run_*.sh")) if (code_root / "experiment_b").is_dir() else []:
         txt = sh_path.read_text(encoding="utf-8")
@@ -344,29 +380,60 @@ def sanitize_code_paths(code_root: Path, blind: bool) -> List[str]:
             sh_path.write_text(txt, encoding="utf-8")
             notes.append(f"Normalized venv activation in code/experiment_b/{sh_path.name}")
 
-    p4 = code_root / "scripts" / "misq_revision" / "README.md"
-    if p4.exists() and blind:
-        txt = p4.read_text(encoding="utf-8")
-        txt = re.sub(
-            r"\(companion PR \[`ipeirotis-org/inattentiveness_paper#32`\]\(https://github\.com/ipeirotis-org/inattentiveness_paper/pull/32\)\)",
-            "(companion manuscript revision)",
-            txt,
-        )
-        txt = txt.replace("`gs://autoencoders-census-paper-data/snapshots/2026-10-23`", "`<paper-data-snapshot>`")
-        p4.write_text(txt, encoding="utf-8")
-        notes.append("Anonymized repository/bucket references in code/scripts/misq_revision/README.md")
+    if blind:
+        p_task = code_root / "train" / "task.py"
+        if p_task.exists():
+            txt = p_task.read_text(encoding="utf-8")
+            txt = txt.replace('"autoencoders-census"', '"your-gcp-project"')
+            p_task.write_text(txt, encoding="utf-8")
+
+        p_exp_readme = code_root / "experiment_b" / "README.md"
+        if p_exp_readme.exists():
+            txt = p_exp_readme.read_text(encoding="utf-8")
+            txt = txt.replace(
+                "../inattentiveness_paper/sections/_regenerated_detailed_tables_draft.tex",
+                "outputs/_regenerated_detailed_tables_draft.tex",
+            )
+            p_exp_readme.write_text(txt, encoding="utf-8")
+
+        p_tabddpm = code_root / "experiment_b" / "tabddpm_detect.py"
+        if p_tabddpm.exists():
+            txt = p_tabddpm.read_text(encoding="utf-8")
+            txt = txt.replace("autoencoders_census repo root", "code/ directory")
+            p_tabddpm.write_text(txt, encoding="utf-8")
+
+        p4 = code_root / "scripts" / "misq_revision" / "README.md"
+        if p4.exists():
+            txt = p4.read_text(encoding="utf-8")
+            txt = re.sub(
+                r"\(companion PR \[`ipeirotis-org/inattentiveness_paper#\d+`\]\(https://github\.com/ipeirotis-org/inattentiveness_paper/pull/\d+\)\)",
+                "(companion manuscript)",
+                txt,
+            )
+            txt = txt.replace("`gs://autoencoders-census-paper-data/snapshots/2026-10-23`", "`<paper-data-snapshot>`")
+            txt = txt.replace("clean checkout of `autoencoders_census`", "`code/` directory")
+            txt = txt.replace("/path/to/restored/autoencoders_census", "/path/to/restored/snapshot")
+            txt = txt.replace("PAPER_DIR=../inattentiveness_paper", "PAPER_DIR=../outputs")
+            txt = txt.replace("see PR #55 / ", "see ")
+            p4.write_text(txt, encoding="utf-8")
+            notes.append("Anonymized repository, PR, and bucket references in code/scripts/misq_revision/README.md")
 
     return notes
 
 
 def sanitize_verification_for_blind(verif_dir: Path) -> None:
-    """Redact internal GCS bucket names and developer-path notes in blind mode."""
+    """Redact internal GCS bucket names, repository identifiers, and git SHAs in blind mode."""
     for fname in ("REPORT.md", "verification-report.json"):
         fp = verif_dir / fname
         if not fp.exists():
             continue
         txt = fp.read_text(encoding="utf-8")
         txt = txt.replace("gs://autoencoders-census-paper-data/snapshots/2026-10-23", "<archived-data-snapshot>")
+        txt = txt.replace("autoencoders_census", "<code-repo>")
+        txt = txt.replace("../inattentiveness_paper", "<manuscript-repo>")
+        txt = txt.replace("inattentiveness_paper", "<manuscript-repo>")
+        txt = re.sub(r"\b(?:de4d9a4733ba1eb48b20bf1d6debb80c8ab37d8f|3c7a2368941f963999d227d57c7e58a0d8a31752)\b", "<redacted-commit-sha>", txt)
+        txt = re.sub(r"\b(?:post-)?PR #\d+\b", "<prior-revision>", txt)
         fp.write_text(txt, encoding="utf-8")
 
 
@@ -647,8 +714,9 @@ def build_readme(mode: str, version: str, hydration: Dict[str, object], pkg_name
         > materials are made available for the benefit of readers to support verification,
         > reproducibility, and reuse. They were not subject to peer review by *MIS Quarterly*, and
         > *MIS Quarterly* bears no responsibility for their use. Every primary claim, empirical
-        > table, figure, and analytical proof (Propositions 1–2, Appendices A–B) is contained
-        > within the peer-reviewed manuscript itself.
+        > table, figure, analytical proof (Propositions 1 and 2, Appendices A and B), and primary
+        > implementation summary (Appendix C) is contained within the 55-page peer-reviewed
+        > manuscript itself.
 
         ## Package Overview
 
@@ -666,19 +734,19 @@ def build_readme(mode: str, version: str, hydration: Dict[str, object], pkg_name
         ├── code/                        # Unified Python package + experiment & figure scripts
         │   ├── main.py                  # CLI entry point (AE, Linear AE, Chow-Liu)
         │   ├── chow_liu_rank.py         # Closed-form Chow-Liu tree scorer (Laplace alpha=1)
-        │   ├── dataset/                 # DataLoader (Rule-of-N encoding, >=20 numeric binning)
+        │   ├── dataset/                 # DataLoader (Rule-of-K encoding, >=20 numeric binning)
         │   ├── features/                # Table2Vector one-hot vectorizer
         │   ├── model/                   # AutoencoderModel, Percentile Loss, LinearAutoencoder
         │   ├── evaluate/                # detection.py (aligned labels/metrics), baselines.py (6 indices)
         │   ├── config/                  # YAML hyperparameter configs & search spaces
         │   ├── experiment_b/            # Tuning, linear/PL-AE finalization, fairness & PL-sweep scripts
         │   ├── revision_experiments/    # Measurement-model verification & downstream sharpening scripts
-        │   ├── scripts/misq_revision/   # Unified MISQ revision scripts (coherence sim, YRBS, 9-survey)
+        │   ├── scripts/misq_revision/   # Unified MISQ manuscript scripts (coherence sim, YRBS, 9-survey)
         │   ├── tests/                   # Unit & integration test suite (pytest)
         │   ├── data/                    # Public-domain CDC 2017 YRBS CSV (plus external CSV placement dir)
         │   └── requirements-replication.txt
         ├── lean/                        # Zero-dependency Lean 4 formalization (v4.35.0, 0 sorry, 0 axiom)
-        ├── results/                     # Verified revision JSON summaries & 242-entry audit ledger
+        ├── results/                     # Verified JSON summaries & 242-entry audit ledger
         │   ├── coherence_sim_results.json
         │   ├── yrbs_revision_results.json
         │   ├── snap_revision_results.json
@@ -712,12 +780,12 @@ def build_readme(mode: str, version: str, hydration: Dict[str, object], pkg_name
         placeholders** and **zero custom `axiom` declarations**. Scope note: `ProbSpace` formalizes
         arbitrary finite-support probability distributions (including any finite population or
         empirical survey law) over an abstract `OrderedField F`; continuous-population and general
-        Borel-measurable extensions in Propositions 1–2 are proved analytically in Appendices A–B of
-        the manuscript.
+        Borel-measurable extensions in Propositions 1 and 2 are proved analytically in Appendices A
+        and B of the manuscript.
 
         ### 3. Set Up Python Environment (Python 3.11 recommended)
 
-        Enter `code/` once and activate `.venv` (Steps 4–6 run from `code/` in the same shell):
+        Enter `code/` once and activate `.venv` (Steps 4 to 6 run from `code/` in the same shell):
 
         ```bash
         cd code
@@ -727,16 +795,16 @@ def build_readme(mode: str, version: str, hydration: Dict[str, object], pkg_name
         pip install -r requirements-replication.txt
         ```
 
-        *(For exact neural-network reproducibility notes, see `docs/MISQ_online_supplement.pdf`,
-        Section S18: Chow-Liu is closed-form and reproduces bit-identically; TensorFlow neural
-        retraining reproduces up to small training-seed variance bounded by the reported bootstrap
-        and 5-seed intervals.)*
+        *(For exact neural-network reproducibility notes, see Appendix C of the manuscript and
+        `docs/MISQ_online_supplement.pdf`, Section S18: Chow-Liu is closed-form and reproduces
+        bit-identically; TensorFlow neural retraining reproduces up to small training-seed variance
+        bounded by the reported bootstrap and 5-seed intervals.)*
 
         ### 4. Run Standalone Experiments Immediately (No External Downloads Required)
 
-        Both the controlled 4-panel coherence simulation (Section 7.5, Figure 5) and the full
-        92-variable composite-disjoint YRBS analysis (Kann et al., 2018; Tables 2–4 and Sections
-        7.1, 7.8, 7.9) run directly out of the box using the bundled public-domain CDC 2017 YRBS
+        Both the controlled 4-panel coherence simulation (Section 7.2, Figure 5) and the full
+        92-variable composite-disjoint YRBS analysis (Kann et al., 2018; Tables 2 to 4 and Sections
+        7.1, 7.4, and 7.5) run directly out of the box using the bundled public-domain CDC 2017 YRBS
         dataset:
 
         ```bash
@@ -744,7 +812,7 @@ def build_readme(mode: str, version: str, hydration: Dict[str, object], pkg_name
         # Unit & integration test suite
         PYTHONPATH=$PWD pytest tests/ -v
 
-        # Reproduce Section 7.5 / Figure 5 controlled coherence simulation
+        # Reproduce Section 7.2 / Figure 5 controlled coherence simulation
         mkdir -p ../outputs/figures
         FIG_DIR=../outputs/figures OUT_FIG=../outputs/figures/coherence_simulation.pdf \\
           python scripts/misq_revision/run_coherence_sim.py
@@ -782,40 +850,42 @@ def build_reproduction_map() -> str:
         # Claim, Table, Figure, and Theorem Reproduction Map
 
         This index maps every numbered table, figure, proposition, and analytical claim in the
-        *MIS Quarterly* manuscript (`MISQ_submission_55.pdf`) and the unreviewed technical supplement
-        (`docs/MISQ_online_supplement.pdf`) to the exact code script, Lean 4 declaration, and
-        verified numerical output in this archive.
+        55-page *MIS Quarterly* manuscript (`MISQ_submission_55.pdf`) and the 47-page unreviewed
+        technical supplement (`docs/MISQ_online_supplement.pdf`) to the exact code script, Lean 4
+        declaration, and verified numerical output in this archive.
 
         ## 1. Main Manuscript Tables
 
         | Manuscript Item | Description | Primary Script(s) | Verified Output(s) |
         |---|---|---|---|
-        | **Table 1** (Sec. 3, p. 10) | Benchmark survey characteristics (`Samples`, `Variables`, `Features`, `AFV`) across 9 datasets | `code/dataset/loader.py`, `code/features/transform.py`, `code/afv_lift.py` | `results/verification/REPORT.md` (`D01`–`D40`, `H4`) |
-        | **Table 2** (Sec. 6.3, p. 28) | Label-free detection AUC across 9 surveys: Chow-Liu, PL-AE (`p=85`), Base AE (`p=100`), Linear AE (`p=100`, `p=85`), and 6 psychometric indices | `code/experiment_b/final_table.py`, `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json`, `results/verification/results.csv` |
-        | **Table 3** (Sec. 7.1, p. 31) | Empirical verification of the measurement model (observed correlations, Corollary 1 lower bounds, multi-check triad factor loadings, single-factor RMSR) | `code/revision_experiments/theory_verify.py`, `code/revision_experiments/theory_all.py`, `code/scripts/misq_revision/run_all_snap_experiments.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json`, `results/verification/results.csv` |
-        | **Table 4** (Sec. 7.9, p. 42) | Downstream substantive effects across 6 replicated studies (in-sample & out-of-outcome trimming vs. check exclusion) | `code/revision_experiments/expE_strength.py`, `code/revision_experiments/expE_robinson.py`, `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json` |
+        | **Table 1** (Sec. 3, p. 12) | Benchmark survey characteristics (`Samples`, `Variables`, `Features`, `AFV`) across 9 datasets | `code/dataset/loader.py`, `code/features/transform.py`, `code/afv_lift.py` | `results/verification/REPORT.md` (`D01` to `D40`, `H4`) |
+        | **Table 2** (Sec. 6.3, p. 26) | Label-free detection AUC across 9 surveys: Chow-Liu, PL-AE (`p=85`), Base AE (`p=100`), Linear AE (`p=100`, `p=85`), full-survey $\\text{MD}_{\\text{ridge}}$/$\\text{MCA}_5$, and 6 psychometric indices | `code/experiment_b/final_table.py`, `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json`, `results/verification/results.csv` |
+        | **Table 3** (Sec. 7.1, p. 30) | Empirical verification of the measurement model (observed correlations, Corollary 1 lower bounds, multi-check triad factor loadings, single-factor RMSR) | `code/revision_experiments/theory_verify.py`, `code/revision_experiments/theory_all.py`, `code/scripts/misq_revision/run_all_snap_experiments.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json`, `results/verification/results.csv` |
+        | **Table 4** (Sec. 7.5, p. 37) | Downstream substantive effects across 6 replicated studies (in-sample & out-of-outcome trimming vs. check exclusion) | `code/revision_experiments/expE_strength.py`, `code/revision_experiments/expE_robinson.py`, `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` | `results/snap_revision_results.json`, `results/yrbs_revision_results.json` |
 
         ## 2. Main Manuscript Figures
 
         | Figure | Description | Generator / Source |
         |---|---|---|
-        | **Figure 1** (Sec. 1, p. 2) | End-to-end unsupervised screening workflow diagram | Conceptual architecture diagram (LaTeX/draw.io in manuscript) |
-        | **Figure 2** (Sec. 4.1, p. 13) | Measurement-model causal DAG ($A, C, M, U_C, U_M$) | TikZ diagram in manuscript (`sections/theory.tex`) |
-        | **Figure 3** (Sec. 4.2, p. 15) | Augmented fairness-audit DAG ($Z, A, C, M$) | TikZ diagram in manuscript (`sections/theory.tex`) |
+        | **Figure 1** (Sec. 1, p. 3) | End-to-end unsupervised screening workflow diagram | Conceptual architecture diagram (LaTeX/draw.io in manuscript) |
+        | **Figure 2** (Sec. 4.1, p. 14) | Measurement-model causal DAG ($A, C, M, U_C, U_M$) | TikZ diagram in manuscript (`sections/theory.tex`) |
+        | **Figure 3** (Sec. 4.2, p. 16) | Augmented fairness-audit DAG ($Z, A, C, M$) | TikZ diagram in manuscript (`sections/theory.tex`) |
         | **Figure 4** (Sec. 6, p. 25) | Reconstruction ORA comparison across models & surveys | `code/experiment_b/reconstruction_table.py`, `code/scripts/misq_revision/update_figures.py` |
-        | **Figure 5** (Sec. 7.5, p. 35) | 4-panel controlled coherence simulation (loading $\\lambda$, breadth $J$, random carelessness, straightlining) | `code/scripts/misq_revision/run_coherence_sim.py` -> `results/coherence_sim_results.json` |
-        | **Figure 6** (Sec. 7.6, p. 36) | Percentile Loss reconstruction-vs-detection trade-off (Lift & AUC boxplots) | `code/experiment_b/pl_sweep.py`, `code/experiment_b/pl_tradeoff_figs.py` |
-        | **Figure 7** (Sec. 7.7, p. 37) | Fixed-$N \\ge 1{,}000$ cohort learning curves across sample sizes | `code/experiment_b/sample_size.py`, `code/scripts/misq_revision/generate_snap_figures.py` |
-        | **Figure 8** (Sec. 7.8, p. 39) | Detection-vs-fairness frontier across detectors and psychometric baselines | `code/experiment_b/fairness.py`, `code/experiment_b/fairness_baselines.py`, `code/scripts/misq_revision/update_figures.py` |
-        | **Figure 9** (Sec. 7.9, p. 42) | Downstream effect sharpening curves (in-sample & out-of-outcome) | `code/revision_experiments/expE_strength.py`, `code/scripts/misq_revision/generate_snap_figures.py` |
+        | **Figure 5** (Sec. 7.2, p. 33) | 4-panel controlled coherence simulation (loading $\\lambda$, breadth $J$, random carelessness, straightlining) | `code/scripts/misq_revision/run_coherence_sim.py` -> `results/coherence_sim_results.json` |
+        | **Figure 6** (Sec. 7.3, p. 34) | Percentile Loss reconstruction-vs-detection trade-off (Lift & AUC boxplots) | `code/experiment_b/pl_sweep.py`, `code/experiment_b/pl_tradeoff_figs.py` |
+        | **Figure 7** (Sec. 7.3, p. 35) | Sample-size learning curves across all surveys and fixed-$N \\ge 1{,}000$ cohort | `code/experiment_b/sample_size.py`, `code/scripts/misq_revision/generate_snap_figures.py` |
+        | **Figure 8** (Sec. 7.4, p. 36) | Detection-vs-fairness frontier across detectors and psychometric baselines | `code/experiment_b/fairness.py`, `code/experiment_b/fairness_baselines.py`, `code/scripts/misq_revision/update_figures.py` |
+        | **Figure 9** (Sec. 7.5, p. 38) | Downstream effect sharpening curves (in-sample & out-of-outcome) | `code/revision_experiments/expE_strength.py`, `code/scripts/misq_revision/generate_snap_figures.py` |
 
         ## 3. Theoretical Results and Machine-Checked Lean 4 Proofs
 
         Full human-readable analytical proofs of Propositions 1 and 2 (including continuous-population
-        and general Borel-measurable cases) appear in Appendices A and B of the main manuscript.
-        All algebraic identities, ordered-field bounds, finite-support probability propositions,
-        sharpness counterexamples, and cost-benefit dominance rules are independently machine-checked
-        under `lean/InattentivenessProofs/` (`lake build`, Lean 4 `v4.35.0`, 0 `sorry`, 0 custom `axiom`):
+        and general Borel-measurable cases) appear in Appendices A and B (pp. 52 to 54) of the main
+        manuscript, alongside Appendix C (Implementation, Preprocessing, and Robustness Details,
+        pp. 54 to 55). All algebraic identities, ordered-field bounds, finite-support probability
+        propositions, sharpness counterexamples, and cost-benefit dominance rules are independently
+        machine-checked under `lean/InattentivenessProofs/` (`lake build`, Lean 4 `v4.35.0`,
+        0 `sorry`, 0 custom `axiom`):
 
         | Manuscript Result | Lean 4 Module | Main Declaration(s) |
         |---|---|---|
@@ -826,7 +896,7 @@ def build_reproduction_map() -> str:
         | **Proposition 1**: binary rank / AUC decomposition with score ties | `MeasurementModel.lean` | `auc_proxy_decomp`, `auc_proxy_decomp_of_condIndep` |
         | **Corollary 1** (Sec. 4.1): attenuation lower bounds on latent $\\mathrm{Corr}$ and $\\mathrm{AUC}$ | `MeasurementModel.lean` | `corr_latent_lower_bound`, `auc_latent_lower_bound` |
         | **Section 7.1**: multi-check $(M, C_i, C_j)$ triad loading identity | `MeasurementModel.lean` | `triad_squared_loading`, `triad_loading_eq` |
-        | **Figure 3**: Markov contractions ((F1)+(F2) $\\Rightarrow$ (A1); (F1)–(F3) $\\Rightarrow$ $M \\perp\\!\\!\\!\\perp Z \\mid (A,C)$) | `Fairness.lean` | `condIndep_CM_given_A_of_F1_F2`, `condIndep_MZ_given_AC_of_F1_F2_F3` |
+        | **Figure 3**: Markov contractions ((F1)+(F2) $\\Rightarrow$ (A1); (F1) to (F3) $\\Rightarrow$ $M \\perp\\!\\!\\!\\perp Z \\mid (A,C)$) | `Fairness.lean` | `condIndep_CM_given_A_of_F1_F2`, `condIndep_MZ_given_AC_of_F1_F2_F3` |
         | **Proposition 2 & Corollary 2** (Sec. 4.2, App. B): proxy fairness & falsification | `Fairness.lean` | `latent_fair_implies_proxy_fair`, `proxy_unfair_falsifies_conjunction` |
         | Sharpness of (F1): 8-state XOR counterexample under $C \\perp\\!\\!\\!\\perp M \\mid A$ alone | `Fairness.lean` | `xor_counterexample`, `xor_counterexample_rat` |
         | **Appendix B Remark**: linear-Gaussian partial-correlation bound & sharpness of $\\mathrm{Var}(M\\mid A) > 0$ | `Fairness.lean` | `partial_corr_MZ_sq_bound`, `partial_corr_MZ_vanishes_eps_delta`, `partial_corr_MA_sq_degenerate_one` |
@@ -838,13 +908,13 @@ def build_reproduction_map() -> str:
         |---|---|---|
         | **S3 (Table S1, Fig. S2)** | Dataset-level correlations & predictor scatter plots | `code/experiment_b/recompute_stats.py`, `code/make_plots.py` |
         | **S4 (Fig. S3)** | Full 9-metric Percentile Loss trade-off panels | `code/experiment_b/pl_sweep.py`, `code/experiment_b/pl_tradeoff_figs.py` |
-        | **S5 (Tables S2–S3)** | Variable coverage, one-hot classical MD/PCA/MCA, and codebook-free PC1 sign alignment | `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` |
+        | **S5 (Tables S2 to S3)** | Variable coverage, one-hot classical MD/PCA/MCA, and codebook-free PC1 sign alignment | `code/scripts/misq_revision/run_all_snap_experiments.py`, `code/scripts/misq_revision/run_yrbs_revision.py` |
         | **S6 (Table S4)** | Same-input robustness (our models restricted to the ordinal Likert battery) | `code/experiment_b/same_input.py` |
-        | **S7, S14–S16 (Tables S5, S13–S15)** | Full per-population fairness, comparative disparity, opinion minorities, high-variance responders, aggregate fairness | `code/experiment_b/fairness.py`, `code/experiment_b/fairness_baselines.py` |
-        | **S9–S10 (Tables S6–S9)** | Full reconstruction & per-condition detection metrics | `code/experiment_b/reconstruction_table.py`, `code/experiment_b/build_detailed_tables.py` |
-        | **S12 (Tables S10–S12)** | Encoding rules, hyperparameter search space, and KerasTuner selected architectures | `code/config/hp_autoencoder_real.yaml`, `code/scripts/misq_revision/run_all_snap_experiments.py` |
-        | **S17 (Tables S16–S17)** | Bootstrap confidence intervals & 5-fold inductive (out-of-sample) Chow-Liu validation | `code/revision_experiments/favorable.py`, `code/scripts/misq_revision/run_yrbs_revision.py` |
-        | **S19–S20 (Tables S18–S19)** | Missingness sensitivity & score-correlation / top-$h$ Jaccard overlap | `code/revision_experiments/favorable.py`, `code/scripts/misq_revision/run_all_snap_experiments.py` |
+        | **S7, S14 to S16 (Tables S5, S13 to S15)** | Full per-population fairness, comparative disparity, opinion minorities, high-variance responders, aggregate fairness | `code/experiment_b/fairness.py`, `code/experiment_b/fairness_baselines.py` |
+        | **S9 to S10 (Tables S6 to S9)** | Full reconstruction & per-condition detection metrics | `code/experiment_b/reconstruction_table.py`, `code/experiment_b/build_detailed_tables.py` |
+        | **S12 (Tables S10 to S12)** | Encoding rules, hyperparameter search space, and KerasTuner selected architectures | `code/config/hp_autoencoder_real.yaml`, `code/scripts/misq_revision/run_all_snap_experiments.py` |
+        | **S17 (Tables S16 to S17)** | Bootstrap confidence intervals & 5-fold inductive (out-of-sample) Chow-Liu validation | `code/revision_experiments/favorable.py`, `code/scripts/misq_revision/run_yrbs_revision.py` |
+        | **S19 to S20 (Tables S18 to S19)** | Missingness sensitivity & score-correlation / top-$h$ Jaccard overlap | `code/revision_experiments/favorable.py`, `code/scripts/misq_revision/run_all_snap_experiments.py` |
         | **S21 (Table S20)** | Complete Lean 4 theorem correspondence table | `lean/README.md`, `lean/InattentivenessProofs/*.lean` |
     """)
 
@@ -867,15 +937,15 @@ def build_data_provenance(hydration: Dict[str, object]) -> str:
 
         | # | Citation | Internal Key | Expected File under `code/data/` | $N$ (Modeled) | Vars / One-Hot | Original Paper DOI | Canonical Public Data Repository | Bundle Status & License Notes |
         |---|---|---|---|---:|---:|---|---|---|
-        | 1 | Kann et al. (2018) — 2017 National YRBS | `sadc_2017` | `sadc_2017only_national_full.csv` | 14,765 | 98 (92 disjoint) / 619 | `10.15585/mmwr.ss6708a1` | CDC YRBSS Combined Datasets (<https://www.cdc.gov/yrbs/data/index.html>; 2017 Guide: <https://stacks.cdc.gov/view/cdc/55994>) | **Included in `code/data/`** — U.S. Federal Government Public Domain (17 U.S.C. § 105) |
-        | 2 | Pennycook et al. (2020) — COVID-19 Misinformation (Study 1, Condition 1) | `pennycook_1` | `Pennycook et al._Study 1.csv` | 212 | 92 / 323 | `10.1177/0956797620939054` | OSF Project: <https://osf.io/7d3xh/> | {raw_status("Pennycook et al._Study 1.csv")} (check OSF node license terms before redistribution) |
-        | 3 | Alvarez et al. (2019) — California Political Attitudes | `inattentive` | `inattentive_users.csv` | 2,725 | 37 / 173 | `10.1017/pan.2018.57` | Harvard Dataverse: <https://doi.org/10.7910/DVN/TUUYLQ> | {raw_status("inattentive_users.csv")} (export original replication data table to CSV; Dataverse terms apply) |
-        | 4 | Uhalt (2020) — Attention Checks & Response Quality | `attention_check` | `attention_check.csv` | 308 | 60 / 337 | `10.17605/osf.io/uz872` | OSF Node: <https://osf.io/uz872/> *(note: node access status was restricted on 2026-11-09; see note below)* | {raw_status("attention_check.csv")} |
-        | 5 | O'Grady et al. (2019) — Moral Foundations (Study 1) | `moral_data` | `moral_data.csv` | 355 | 72 / 325 | `10.1016/j.jrp.2019.06.008` | Mendeley Data: <https://data.mendeley.com/datasets/sbmwmsynxk> | {raw_status("moral_data.csv")} (Mendeley Data CC-BY terms apply) |
-        | 6 | Buchanan & Scofield (2018) — Low-Quality Data / Bots | `bot_bot_mturk` | `Bot_Bot_Bot__MTURK.csv` | 1,038 | 20 / 135 | `10.3758/s13428-018-1035-6` | OSF Project: <https://osf.io/x6t8a/> (preprint: <https://osf.io/cv2bn/>) | {raw_status("Bot_Bot_Bot__MTURK.csv")} (OSF repository terms apply) |
-        | 7 | Moss et al. (2023) — Ethical MTurk Survey (Study 1) | `mturk_ethics` | `ethics.csv` | 2,277 | 35 / 112 | `10.3758/s13428-022-02005-0` | OSF Project: <https://osf.io/8nhyz/> | {raw_status("ethics.csv")} (OSF repository terms apply) |
-        | 8 | Mastroianni & Dana (2022) — Attitude Change (Study 1 completers) | `public_opinion` | `public_opinion.csv` | 1,003 (1,036 raw) | 49 / 222 | `10.1073/pnas.2107260119` | OSF Project: <https://osf.io/wud9a/> | {raw_status("public_opinion.csv")} (OSF repository terms apply; loader filters to completed surveys via `lookup` / `Finished` + `consent`) |
-        | 9 | Ivanov et al. (2021) — Racial Resentment & Decarceration | `racial_data` | `racial_data.csv` | 860 | 67 / 310 | `10.1177/23780231211005222` | Published Open-Access *Socius* article & authors' replication materials | {raw_status("racial_data.csv")} (contact original authors / check *Socius* supplementary archive) |
+        | 1 | Kann et al. (2018): 2017 National YRBS | `sadc_2017` | `sadc_2017only_national_full.csv` | 14,765 | 98 (92 disjoint) / 619 | `10.15585/mmwr.ss6708a1` | CDC YRBSS Combined Datasets (<https://www.cdc.gov/yrbs/data/index.html>; 2017 Guide: <https://stacks.cdc.gov/view/cdc/55994>) | **Included in `code/data/`** (U.S. Federal Government Public Domain, 17 U.S.C. § 105) |
+        | 2 | Pennycook et al. (2020): COVID-19 Misinformation (Study 1, Condition 1) | `pennycook_1` | `Pennycook et al._Study 1.csv` | 212 | 92 / 323 | `10.1177/0956797620939054` | OSF Project: <https://osf.io/7d3xh/> | {raw_status("Pennycook et al._Study 1.csv")} (check OSF node license terms before redistribution) |
+        | 3 | Alvarez et al. (2019): California Political Attitudes | `inattentive` | `inattentive_users.csv` | 2,725 | 37 / 173 | `10.1017/pan.2018.57` | Harvard Dataverse: <https://doi.org/10.7910/DVN/TUUYLQ> | {raw_status("inattentive_users.csv")} (export original replication data table to CSV; Dataverse terms apply) |
+        | 4 | Uhalt (2020): Attention Checks & Response Quality | `attention_check` | `attention_check.csv` | 308 | 60 / 337 | `10.17605/osf.io/uz872` | OSF Node: <https://osf.io/uz872/> *(note: node access status was restricted on 2026-11-09; see note below)* | {raw_status("attention_check.csv")} |
+        | 5 | O'Grady et al. (2019): Moral Foundations (Study 1) | `moral_data` | `moral_data.csv` | 355 | 72 / 325 | `10.1016/j.jrp.2019.06.008` | Mendeley Data: <https://data.mendeley.com/datasets/sbmwmsynxk> | {raw_status("moral_data.csv")} (Mendeley Data CC-BY terms apply) |
+        | 6 | Buchanan & Scofield (2018): Low-Quality Data / Bots | `bot_bot_mturk` | `Bot_Bot_Bot__MTURK.csv` | 1,038 | 20 / 135 | `10.3758/s13428-018-1035-6` | OSF Project: <https://osf.io/x6t8a/> (preprint: <https://osf.io/cv2bn/>) | {raw_status("Bot_Bot_Bot__MTURK.csv")} (OSF repository terms apply) |
+        | 7 | Moss et al. (2023): Ethical MTurk Survey (Study 1) | `mturk_ethics` | `ethics.csv` | 2,277 | 35 / 112 | `10.3758/s13428-022-02005-0` | OSF Project: <https://osf.io/8nhyz/> | {raw_status("ethics.csv")} (OSF repository terms apply) |
+        | 8 | Mastroianni & Dana (2022): Attitude Change (Study 1 completers) | `public_opinion` | `public_opinion.csv` | 1,003 (1,036 raw) | 49 / 222 | `10.1073/pnas.2107260119` | OSF Project: <https://osf.io/wud9a/> | {raw_status("public_opinion.csv")} (OSF repository terms apply; loader filters to completed surveys via `lookup` / `Finished` + `consent`) |
+        | 9 | Ivanov et al. (2021): Racial Resentment & Decarceration | `racial_data` | `racial_data.csv` | 860 | 67 / 310 | `10.1177/23780231211005222` | Published Open-Access *Socius* article & authors' replication materials | {raw_status("racial_data.csv")} (contact original authors / check *Socius* supplementary archive) |
 
         ## Notes on Dataset Handling and Reproducibility
 
@@ -1263,7 +1333,11 @@ def write_checksums_and_manifest(
         "paper_title": PAPER_TITLE,
         "version": version,
         "mode": mode,
-        "built_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "built_utc": (
+            datetime.now(timezone.utc).strftime("%Y-%m-%dT00:00:00Z")
+            if mode == "blind"
+            else datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        ),
         "source_commits": (
             {"redacted_for_blind_review": True}
             if mode == "blind"
@@ -1300,30 +1374,72 @@ def write_checksums_and_manifest(
     (stage_dir / "SHA256SUMS.txt").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
 
-def create_archives(stage_dir: Path, out_dir: Path) -> Tuple[Path, Path]:
-    """Create deterministic .zip and .tar.gz archives of stage_dir."""
+def create_archives(stage_dir: Path, out_dir: Path, mode: str = "camera-ready") -> Tuple[Path, Path]:
+    """Create deterministic, host-metadata-clean .zip and .tar.gz archives of stage_dir."""
+    import gzip
+
     zip_path = out_dir / f"{stage_dir.name}.zip"
     tar_path = out_dir / f"{stage_dir.name}.tar.gz"
     all_files = sorted(fp for fp in stage_dir.rglob("*") if fp.is_file())
+    fixed_zip_dt = (2026, 1, 1, 0, 0, 0)
+    fixed_epoch = 1767225600  # 2026-01-01T00:00:00Z
 
     with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for fp in all_files:
             arcname = f"{stage_dir.name}/{fp.relative_to(stage_dir).as_posix()}"
-            zf.write(fp, arcname=arcname)
+            is_exec = bool(fp.stat().st_mode & 0o111)
+            perm = 0o755 if is_exec else 0o644
+            zinfo = zipfile.ZipInfo(filename=arcname, date_time=fixed_zip_dt)
+            zinfo.compress_type = zipfile.ZIP_DEFLATED
+            zinfo.create_system = 3
+            zinfo.external_attr = (0o100000 | perm) << 16
+            zinfo.extra = b""
+            zf.writestr(zinfo, fp.read_bytes(), compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
 
-    with tarfile.open(tar_path, "w:gz", compresslevel=6) as tf:
-        for fp in all_files:
-            arcname = f"{stage_dir.name}/{fp.relative_to(stage_dir).as_posix()}"
-            tf.add(fp, arcname=arcname, recursive=False)
+    def _clean_tarinfo(ti: tarfile.TarInfo) -> tarfile.TarInfo:
+        ti.uid = 0
+        ti.gid = 0
+        ti.uname = "root"
+        ti.gname = "root"
+        ti.mtime = fixed_epoch
+        ti.pax_headers = {}
+        ti.mode = 0o755 if (ti.isdir() or (ti.mode & 0o111)) else 0o644
+        return ti
 
-    # Round-trip integrity verification
+    with tar_path.open("wb") as raw_out:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw_out, compresslevel=6, mtime=0) as gz_out:
+            with tarfile.open(mode="w", fileobj=gz_out, format=tarfile.PAX_FORMAT) as tf:
+                for fp in all_files:
+                    arcname = f"{stage_dir.name}/{fp.relative_to(stage_dir).as_posix()}"
+                    tf.add(fp, arcname=arcname, recursive=False, filter=_clean_tarinfo)
+
+    # Round-trip integrity + blind-header verification
     with zipfile.ZipFile(zip_path, "r") as zf:
         bad = zf.testzip()
         if bad is not None:
             raise RuntimeError(f"Corrupt entry in zip archive: {bad}")
+        if mode == "blind":
+            for zi in zf.infolist():
+                if zi.date_time != fixed_zip_dt or zi.extra:
+                    raise RuntimeError(f"Unnormalized ZIP metadata on {zi.filename}")
+                for pat, desc in BLIND_FORBIDDEN_PATTERNS:
+                    if pat.search(zi.filename):
+                        raise RuntimeError(f"Blind archive filename leaked {desc}: {zi.filename}")
+
     with tarfile.open(tar_path, "r:gz") as tf:
-        if len(tf.getnames()) != len(all_files):
+        members = tf.getmembers()
+        if len(members) != len(all_files):
             raise RuntimeError("Tarball member count mismatch")
+        if mode == "blind":
+            for tm in members:
+                if tm.uid != 0 or tm.gid != 0 or tm.uname != "root" or tm.gname != "root":
+                    raise RuntimeError(
+                        f"Unnormalized TAR owner metadata on {tm.name}: "
+                        f"uid={tm.uid}, gid={tm.gid}, uname={tm.uname!r}, gname={tm.gname!r}"
+                    )
+                for pat, desc in BLIND_FORBIDDEN_PATTERNS:
+                    if pat.search(tm.name):
+                        raise RuntimeError(f"Blind tarball member name leaked {desc}: {tm.name}")
 
     return zip_path, tar_path
 
@@ -1563,7 +1679,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     )
 
     if not args.skip_archives:
-        zip_path, tar_path = create_archives(stage_dir, out_dir)
+        zip_path, tar_path = create_archives(stage_dir, out_dir, mode=args.mode)
         zip_sha = sha256_file(zip_path)
         tar_sha = sha256_file(tar_path)
         print(f"[OK] ZIP:    {zip_path} ({zip_path.stat().st_size / (1024*1024):.2f} MiB, sha256:{zip_sha[:16]})")
