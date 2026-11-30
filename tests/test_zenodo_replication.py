@@ -486,6 +486,50 @@ class TestZenodoReplicationPackage(unittest.TestCase):
             with self.assertRaises(ValueError):
                 utz.verify_archive_matches_stage(stage, zip_path)
 
+    def test_blind_scrubs_archive_headers_and_prior_title_leaks(self) -> None:
+        import struct
+        import tarfile
+        import zipfile
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            code_repo, paper_repo, _ = _make_stub_repos(tmp)
+            out_dir = tmp / "out"
+            rc = bzp.main([
+                "--mode", "blind",
+                "--code-repo", str(code_repo),
+                "--paper-repo", str(paper_repo),
+                "--output-dir", str(out_dir),
+            ])
+            self.assertEqual(rc, 0)
+            zp = out_dir / "inattentiveness-screening-replication-blind-v1.0.0.zip"
+            tp = out_dir / "inattentiveness-screening-replication-blind-v1.0.0.tar.gz"
+
+            with zipfile.ZipFile(zp, "r") as zf:
+                for zi in zf.infolist():
+                    self.assertEqual(zi.date_time, (2026, 1, 1, 0, 0, 0))
+                    self.assertEqual(zi.extra, b"")
+
+            hdr = tp.read_bytes()[:10]
+            self.assertEqual(struct.unpack("<I", hdr[4:8])[0], 0)
+            self.assertFalse(bool(hdr[3] & 0x08))
+
+            with tarfile.open(tp, "r:gz") as tf:
+                for tm in tf.getmembers():
+                    self.assertEqual((tm.uid, tm.gid, tm.uname, tm.gname), (0, 0, "root", "root"))
+
+            # Prior arXiv title leak inside Lean or docs must fail closed in blind mode
+            (paper_repo / "lean" / "README.md").write_text(
+                "Legacy draft: Learning to Pay Attention in surveys\n", encoding="utf-8"
+            )
+            rc_leak = bzp.main([
+                "--mode", "blind",
+                "--code-repo", str(code_repo),
+                "--paper-repo", str(paper_repo),
+                "--output-dir", str(out_dir),
+            ])
+            self.assertEqual(rc_leak, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,7 +7,7 @@ Use this text when completing `templates/MISQ_Research_Transparency_Commitment.p
 ## 1. Form Fields
 
 - **Title of Manuscript:**
-  `Learning to Pay Attention: Unsupervised Modeling of Attentive and Inattentive Survey Respondents`
+  `Screening Survey Respondents Without Attention Checks: Unsupervised Detection, Latent Validity, and Subgroup Fairness`
 - **Have you reviewed the Research Transparency guidelines?**
   `[x]` Check the box.
 - **Which option to select:**

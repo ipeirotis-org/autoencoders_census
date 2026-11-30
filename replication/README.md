@@ -2,7 +2,7 @@
 
 This directory builds, verifies, and (optionally) stages a Zenodo deposit for:
 
-> *"Learning to Pay Attention: Unsupervised Modeling of Attentive and Inattentive Survey Respondents"* (*MIS Quarterly*)
+> *"Screening Survey Respondents Without Attention Checks: Unsupervised Detection, Latent Validity, and Subgroup Fairness"* (*MIS Quarterly*)
 
 ## 1. Build Both Archives Locally (Zero External Dependencies)
 
