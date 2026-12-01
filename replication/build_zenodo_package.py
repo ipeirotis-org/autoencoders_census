@@ -900,7 +900,7 @@ def build_reproduction_map() -> str:
         | **Proposition 2 & Corollary 2** (Sec. 4.2, App. B): proxy fairness & falsification | `Fairness.lean` | `latent_fair_implies_proxy_fair`, `proxy_unfair_falsifies_conjunction` |
         | Sharpness of (F1): 8-state XOR counterexample under $C \\perp\\!\\!\\!\\perp M \\mid A$ alone | `Fairness.lean` | `xor_counterexample`, `xor_counterexample_rat` |
         | **Appendix B Remark**: linear-Gaussian partial-correlation bound & sharpness of $\\mathrm{Var}(M\\mid A) > 0$ | `Fairness.lean` | `partial_corr_MZ_sq_bound`, `partial_corr_MZ_vanishes_eps_delta`, `partial_corr_MA_sq_degenerate_one` |
-        | **Section 8.1** (Eq. 4) & **Supplement S13** (Eq. S5): screening & hybrid dominance rules | `CostBenefit.lean` | `unsupervised_dominates_checks_iff`, `hybrid_dominates_pure_arm_iff`, `hybrid_dominates_both_of_stronger` |
+        | **Section 8.1** (Eq. 10) & **Supplement S13** (Eq. S5): screening & hybrid dominance rules | `CostBenefit.lean` | `unsupervised_dominates_checks_iff`, `hybrid_dominates_pure_arm_iff`, `hybrid_dominates_both_of_stronger` |
 
         ## 4. Technical Supplement Tables (`docs/MISQ_online_supplement.pdf`)
 
@@ -937,7 +937,7 @@ def build_data_provenance(hydration: Dict[str, object]) -> str:
 
         | # | Citation | Internal Key | Expected File under `code/data/` | $N$ (Modeled) | Vars / One-Hot | Original Paper DOI | Canonical Public Data Repository | Bundle Status & License Notes |
         |---|---|---|---|---:|---:|---|---|---|
-        | 1 | Kann et al. (2018): 2017 National YRBS | `sadc_2017` | `sadc_2017only_national_full.csv` | 14,765 | 98 (92 disjoint) / 619 | `10.15585/mmwr.ss6708a1` | CDC YRBSS Combined Datasets (<https://www.cdc.gov/yrbs/data/index.html>; 2017 Guide: <https://stacks.cdc.gov/view/cdc/55994>) | **Included in `code/data/`** (U.S. Federal Government Public Domain, 17 U.S.C. § 105) |
+        | 1 | Kann et al. (2018): 2017 National YRBS | `sadc_2017` | `sadc_2017only_national_full.csv` | 14,765 | 92 / 575 (98 / 619 full) | `10.15585/mmwr.ss6708a1` | CDC YRBSS Combined Datasets (<https://www.cdc.gov/yrbs/data/index.html>; 2017 Guide: <https://stacks.cdc.gov/view/cdc/55994>) | **Included in `code/data/`** (U.S. Federal Government Public Domain, 17 U.S.C. § 105) |
         | 2 | Pennycook et al. (2020): COVID-19 Misinformation (Study 1, Condition 1) | `pennycook_1` | `Pennycook et al._Study 1.csv` | 212 | 92 / 323 | `10.1177/0956797620939054` | OSF Project: <https://osf.io/7d3xh/> | {raw_status("Pennycook et al._Study 1.csv")} (check OSF node license terms before redistribution) |
         | 3 | Alvarez et al. (2019): California Political Attitudes | `inattentive` | `inattentive_users.csv` | 2,725 | 37 / 173 | `10.1017/pan.2018.57` | Harvard Dataverse: <https://doi.org/10.7910/DVN/TUUYLQ> | {raw_status("inattentive_users.csv")} (export original replication data table to CSV; Dataverse terms apply) |
         | 4 | Uhalt (2020): Attention Checks & Response Quality | `attention_check` | `attention_check.csv` | 308 | 60 / 337 | `10.17605/osf.io/uz872` | OSF Node: <https://osf.io/uz872/> *(note: node access status was restricted on 2026-11-09; see note below)* | {raw_status("attention_check.csv")} |
