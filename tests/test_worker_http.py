@@ -135,3 +135,58 @@ def test_push_message_adapter_records_outcome():
     assert msg.result == "ack"
     msg.nack()
     assert msg.result == "nack"
+
+
+# --- "Email me when it's ready" in push mode --------------------------------
+# A scale-to-zero service cannot poll, so due notifications are sent at the
+# end of each delivery.
+
+
+def test_delivery_sends_due_notifications_when_email_is_configured(server):
+    config = object()
+    with patch.object(worker_http, "_notifier_config", config), \
+         patch.object(worker_http.worker, "callback", side_effect=lambda m: m.ack()), \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications",
+             return_value={"sent": 1},
+         ) as sweep:
+        status = _post(server, _envelope(json.dumps({"jobId": "j1"})))
+    assert status == 204
+    sweep.assert_called_once_with(worker_http.worker.db, config)
+
+
+def test_delivery_skips_notifications_when_email_is_off(server):
+    with patch.object(worker_http, "_notifier_config", None), \
+         patch.object(worker_http.worker, "callback", side_effect=lambda m: m.ack()), \
+         patch.object(worker_http.notifications, "process_pending_notifications") as sweep:
+        status = _post(server, _envelope(json.dumps({"jobId": "j1"})))
+    assert status == 204
+    sweep.assert_not_called()
+
+
+def test_a_mail_failure_does_not_make_pubsub_redeliver_the_job(server):
+    with patch.object(worker_http, "_notifier_config", object()), \
+         patch.object(worker_http.worker, "callback", side_effect=lambda m: m.ack()), \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications",
+             side_effect=RuntimeError("smtp down"),
+         ):
+        status = _post(server, _envelope(json.dumps({"jobId": "j1"})))
+    assert status == 204
+
+
+def test_notifications_still_run_after_a_nack(server):
+    """A delivery that will be retried still clears what earlier ones left."""
+    with patch.object(worker_http, "_notifier_config", object()), \
+         patch.object(worker_http.worker, "callback", side_effect=lambda m: m.nack()), \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications", return_value={},
+         ) as sweep:
+        status = _post(server, _envelope(json.dumps({"jobId": "j1"})))
+    assert status == 503
+    assert sweep.call_count == 1
+
+
+def test_a_bad_mail_configuration_leaves_email_off():
+    with patch.object(worker_http.notifications, "load_config", side_effect=ValueError("bad port")):
+        assert worker_http._load_notifier_config() is None

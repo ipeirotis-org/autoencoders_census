@@ -23,7 +23,8 @@ When asked "what should I work on next?", start by reading `TASKS.md` and pick t
 autoencoders_census/
 ├── main.py                  # CLI entry point (click commands: train, evaluate, find_outliers, etc.)
 ├── worker.py                # Pub/Sub worker that dispatches Vertex AI training jobs
-├── notifications.py         # "Email me when it's ready" notifier thread (started by worker.py)
+├── worker_http.py           # HTTP front-end for the worker on Cloud Run (Pub/Sub push); production entry point
+├── notifications.py         # "Email me when it's ready": polled by worker.py, sent per delivery by worker_http.py
 ├── utils.py                 # Seed setting, model save/load, plotting, evaluation helpers
 ├── dataset/
 │   └── loader.py            # DataLoader: loads CSVs, bins numeric vars, applies "Rule of 9" filter
@@ -61,6 +62,7 @@ autoencoders_census/
 ├── .github/workflows/ci.yml # GitHub Actions CI pipeline
 ├── notebooks/               # Jupyter notebooks for exploration and analysis
 ├── scripts/samples/         # build_samples.py: pre-processed sample analyses for the landing page
+├── scripts/deploy/          # deploy.sh + README.md: build and roll out the two Cloud Run services
 ├── frontend/                # Full web UI (React + Express + TypeScript)
 │   ├── client/              # React 18 frontend (Vite, Tailwind, shadcn/ui)
 │   └── server/              # Express.js API server (file upload, GCS signed URLs, Firestore)
@@ -128,6 +130,9 @@ cd frontend && npm install && npm run dev:server   # http://localhost:5001
 # Terminal 3: React dev server
 cd frontend && npm run dev                          # http://localhost:5173
 ```
+
+### Deploying
+Production is two Cloud Run services: `api` (Express + the built React app, `frontend/Dockerfile`) and `worker` (`worker_http.py`, `Dockerfile.worker`). `scripts/deploy/deploy.sh` builds both from the current commit and rolls them out; `scripts/deploy/README.md` covers permissions, post-deploy checks and rollback. Deploy only when the user asks.
 
 ### Running Tests
 ```bash

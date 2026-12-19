@@ -798,10 +798,10 @@ Each item keeps its original TASKS.md number; completing it updates the correspo
 | Phase | Title | Status | PR | DONE summary |
 |-------|-------|--------|----|-|
 | A | Repo & deploy hygiene | Not started | — | — |
-| B | Containerization | Partial (worker only) | `claude/cloud-run-worker` | `Dockerfile.worker` + `cloudbuild.worker.yaml` shipped (worker image). `Dockerfile.api` / vertex-trainer rename / unified `cloudbuild.yaml` still TODO. |
-| C | Pub/Sub push refactor | Partial (MVP) | `claude/cloud-run-worker` | `worker_http.py` exposes `POST /pubsub/push` + `GET /healthz` and reuses `worker.callback()` via a `PushMessage` adapter (no refactor of `callback()` itself). Auth is via Cloud Run `--no-allow-unauthenticated` + invoker IAM (platform-level OIDC), NOT in-app token verification. Dead-letter topic + `tests/test_worker_http.py` still TODO. |
+| B | Containerization | Partial (worker only) | `claude/cloud-run-worker` | `Dockerfile.worker` + `cloudbuild.worker.yaml` shipped (worker image); the web server image is `frontend/Dockerfile` (12.5). Vertex-trainer rename / unified `cloudbuild.yaml` still TODO. |
+| C | Pub/Sub push refactor | Partial (MVP) | `claude/cloud-run-worker` | `worker_http.py` exposes `POST /pubsub/push` + `GET /healthz` and reuses `worker.callback()` via a `PushMessage` adapter (no refactor of `callback()` itself). Auth is via Cloud Run `--no-allow-unauthenticated` + invoker IAM (platform-level OIDC), NOT in-app token verification. Dead-letter topic still TODO. |
 | D | GCP infra bootstrap script | Partial (manual) | `claude/cloud-run-worker` | Resources created by hand (not yet scripted): SAs `ae-worker` + `ae-pubsub-pusher` with roles; push sub `job-upload-topic-push` (OIDC) + pull sub `job-upload-topic-sub` (local dev); Pub/Sub agent tokenCreator on pusher. `scripts/deploy/bootstrap.sh`, IAM conditions, DLQ still TODO. |
-| E | Cloud Run deploy script | Partial (manual) | `claude/cloud-run-worker` | `worker` service deployed manually (sizing per table, private, scale-to-zero, SA `ae-worker`). `scripts/deploy/deploy.sh` automation still TODO. |
+| E | Cloud Run deploy script | Partial | `claude/cloud-run-worker`, 12.5 | `worker` service first deployed manually (sizing per table, private, scale-to-zero, SA `ae-worker`). `scripts/deploy/deploy.sh` now builds and rolls out both services, keeping their existing settings (12.5); it does not create services or set secrets. |
 | F | App-code launch blockers | Not started | — | — |
 | G | Docs + TASKS.md cleanup | Not started | — | — |
 
@@ -868,13 +868,29 @@ Deployment settings this work relies on:
 - **Sessions for guests**: guest identity lives in the session cookie, so `SESSION_SECRET` rotation or a session-store wipe disconnects guests from their jobs (their share links keep working).
 - **Firestore TTL (optional, recommended)**: guest jobs carry `expireAt` and become unreadable after 7 days, but the documents are only deleted if a TTL policy is enabled: `gcloud firestore fields ttls update expireAt --collection-group=jobs --enable-ttl`. Uploaded files are already removed by the bucket's 7-day lifecycle rule.
 - **Email**: set the `SMTP_*`, `EMAIL_FROM` and `APP_BASE_URL` variables on the worker (password via Secret Manager), then `EMAIL_NOTIFICATIONS_ENABLED=true` on the API. Use a sender domain with SPF/DKIM, or messages will land in spam.
-- **Static samples**: the build copies `frontend/public/samples/` into the SPA output. If a deployment builds from a context that applies the root `.gitignore`, confirm the JSON files are included.
+- **Static samples**: the build copies `frontend/public/samples/` into the SPA output. Confirmed present in an image built from `frontend/Dockerfile`; `scripts/deploy/deploy.sh` requests one from the new revision before it gets traffic.
+- **How to deploy**: `scripts/deploy/deploy.sh` (see `scripts/deploy/README.md` and 12.5). Not yet run against the project: the repo's service account has no Cloud Run or Cloud Build role.
 
 Open follow-ups:
 
 - **Datasets on hold** (each has a `hold` reason in `SAMPLES`): Pennycook et al. (2020) is CC BY 4.0 but `load_pennycook_1` fails on the archived file (`KeyError: 'Fake1_RT_2_1'`) and does not filter to the condition the benchmark uses; Alvarez et al. (2019) is CC0 but respondents who failed the trap questions were routed past later blocks, so skip structure rather than answer consistency drives the score (see 9.11); Moss et al. (2023) and Mastroianni & Dana (2022) are public on OSF with no stated license; Uhalt (2020) is no longer public; Ivanov et al. (2021) has no public repository.
 - **Guests and the autoencoder method**: a guest can pick the autoencoder, which in `--mode=vertex` starts a paid Vertex AI job. The upload limits bound this (5 per 15 minutes per guest, 60 per hour per IP). If cost becomes a concern, restrict guests to Chow-Liu in `start-job`.
-- **Notifier and a push-based worker**: the notifier is a polling thread inside the long-running pull worker. If the worker moves to Pub/Sub push with scale-to-zero (Section 11, Phase C), it needs another trigger, e.g. Cloud Scheduler calling an endpoint that runs `process_pending_notifications` once.
+- **Notifier and Vertex AI**: the push worker sends due emails at the end of each delivery (12.5). A job that completes on Vertex AI is therefore emailed only when the next job is delivered. If Vertex mode is switched on together with email, add a Cloud Scheduler call or send from `train/task.py`.
 - **Record shape**: the Vertex autoencoder path in `train/task.py` still writes flat outlier records (no `data` object, no contributions, no `row`). The UI reads them, but those jobs show less detail; write the same shape as `worker.py`.
-- **CSV export**: add the row number as a column.
+- **CSV export on Vertex**: `train/task.py` writes no histogram, expected answers or full export yet, so those jobs fall back to the listed rows.
 - **Signup spam**: unchanged from Section 11 (no CAPTCHA or verification); revisit together with guest abuse if either is observed.
+
+### ~~12.5 Bring the deployed branches into this tree~~ DONE
+
+The live site was built by hand in June from three branches that never reached `main`, on top of an April copy of it. Deploying `main` plus Section 12 alone would have had no web-server Dockerfile and no push worker, and would have removed features that are on the site today. They are merged here so that one commit describes what runs in production.
+
+- **`feat/cloud-run-deploy`** (web server packaging): `frontend/Dockerfile`, the SPA fallback route in the Express 5 form, and the content-security-policy entries for Google Fonts, direct uploads to Cloud Storage and the CSV-parsing web worker. Merged unchanged.
+- **PR #53** (push worker): `worker_http.py`, `Dockerfile.worker`, `cloudbuild.worker.yaml`, `.dockerignore`, `.gcloudignore`. Two changes on top: `.gcloudignore` now includes `.gitignore`, so a gitignored key file in a working tree is never uploaded as build context (open review finding on that PR); and the push handler sends due "email me" messages at the end of each delivery, because a scale-to-zero service has no process to run the polling thread from 12.2.
+- **PR #54** (results page): the Aletheia logo, the histogram of every row's score, the expected answer beside each contribution, and the full per-row CSV export. Conflicts with the Chow-Liu method (10.6) and with Section 12 were resolved as follows:
+  - The pages keep the Section 12 layout. The logo is in the shared header (`aletheia_mark.png`, cut from the full logo) and on the sign-in card. The histogram keeps its log-scaled bars and adds a dashed marker where the listed rows begin, a readout on hover and a table view.
+  - `worker.py`: `build_error_histogram`, `build_results_export` and `write_results_csv` are shared by both model paths. Chow-Liu jobs, now the default, get the same three features, with the tree's conditional mode (`CLTree.predict_most_likely`) as the expected answer.
+  - The export keeps every uploaded column, including the ones the model set aside such as respondent ids (open review finding on that PR), starts with the row's position in the file, and escapes strings only, so a negative number is no longer quoted and an empty cell is no longer written as `nan`.
+  - The API returns `errorHistogram` through the allowlist, serves the full export under the same owner-or-share-key rule as the short one, and builds the object name from the job id instead of trusting the stored path.
+- **`scripts/deploy/deploy.sh`** builds both images from a clean export of the current commit and rolls them out, holding the web server's new revision at no traffic until it answers on its own URL. `scripts/deploy/README.md` lists the permissions and the rollback commands.
+- **Tests**: `tests/test_results_export.py` (11), additions to `tests/test_chow_liu_worker.py` and `tests/test_worker_http.py`, and `frontend/server/__tests__/routes/openAccess.test.ts` (full export, histogram field).
+- **Checked locally**: the web-server image builds from a clean export and serves the pages, deep links, sample files and `/api/config` with no console error or blocked resource; the worker entry point starts from the same export. The worker image itself was not built locally (Docker Hub rate limit); Cloud Build will build it.

@@ -50,6 +50,7 @@ import logging
 import os
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+import notifications
 import worker
 
 logging.basicConfig(level=logging.INFO)
@@ -62,6 +63,43 @@ worker._processing_mode = os.getenv("WORKER_MODE", "local")
 # Path Pub/Sub pushes to. Kept configurable so the deploy script and the
 # subscription's push endpoint stay in sync via one env var.
 PUSH_PATH = os.getenv("PUSH_PATH", "/pubsub/push")
+
+
+def _load_notifier_config():
+    """SMTP settings for "email me when it's ready", or None when email is off.
+
+    A broken configuration is logged and leaves email off; it never stops the
+    worker from processing jobs.
+    """
+    try:
+        return notifications.load_config()
+    except ValueError as exc:
+        logger.error("Email notifications disabled: %s", exc)
+        return None
+
+
+_notifier_config = _load_notifier_config()
+
+
+def send_due_notifications() -> None:
+    """Send the "email me when it's ready" messages that are due.
+
+    ``worker.py`` (pull mode) polls for these from a background thread. A
+    scale-to-zero service has no process left running between requests, so
+    push mode sends them at the end of each delivery instead: the job that
+    just finished is covered, and so is anything an earlier delivery left
+    behind. Jobs finished elsewhere (Vertex AI) are picked up by the next
+    delivery. Never raises: a mail problem must not make Pub/Sub redeliver a
+    job that already ran.
+    """
+    if _notifier_config is None:
+        return
+    try:
+        counts = notifications.process_pending_notifications(worker.db, _notifier_config)
+        if any(counts.values()):
+            logger.info("Email notifications: %s", counts)
+    except Exception as e:
+        logger.exception("Could not process email notifications: %s", e)
 
 
 class PushMessage:
@@ -163,6 +201,10 @@ class Handler(BaseHTTPRequestHandler):
             logger.exception("Unhandled error in worker.callback: %s", e)
             self._send(503, "retry")
             return
+
+        # Before answering: once the response is sent, Cloud Run may take the
+        # CPU away from an idle instance.
+        send_due_notifications()
 
         if push_msg.result == "nack":
             self._send(503, "retry")  # transient failure -> redeliver
