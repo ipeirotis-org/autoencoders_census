@@ -2,6 +2,11 @@
 # (gcloud uses THIS file, not .dockerignore, to pick the upload set.)
 # Keep it tight: ship Python source + config only.
 
+# Start from .gitignore, so anything git already refuses to track (service
+# account keys, local env files, virtualenvs) is never uploaded either. A
+# .gcloudignore replaces the default .gitignore handling unless it says this.
+#!include:.gitignore
+
 .git/
 .github/
 .claude/
