@@ -67,6 +67,7 @@ import { logger } from '../config/logger';
 import { env } from '../config/env';
 import { storage, firestore, pubsub } from '../config/gcp-clients';
 import { cancelVertexAIJob } from '../services/vertexAi';
+import { scanOwnedJobs } from '../services/jobQueries';
 
 /**
  * Returns true when a GCS delete error means "object already gone".
@@ -129,24 +130,27 @@ router.get("/presets", (_req, res) => {
 // within the retention window. Visitors with no session get an empty list
 // (and no session is created for them).
 //
-// The query filters on `userId` only and sorts in memory, so it needs no
-// composite Firestore index. `select()` keeps the per-job outlier rows out
-// of the read.
+// All of the caller's jobs are read (summary fields only, so no outlier
+// rows), then filtered and sorted in memory. Taking the newest only after
+// the whole set is in hand matters: a `limit` on the query itself would cut
+// by document id, and an owner with many jobs would be shown an arbitrary
+// subset in which a new upload might be missing. See services/jobQueries.ts.
 router.get("/", pollLimiter, async (req, res) => {
   const principal = getPrincipal(req);
   if (!principal) {
     return res.json({ jobs: [] });
   }
   try {
-    const snapshot = await firestore
-      .collection("jobs")
-      .where("userId", "==", principal.id)
-      .select(...JOB_SUMMARY_FIELDS)
-      .limit(200)
-      .get();
+    const { docs, truncated } = await scanOwnedJobs(principal.id, JOB_SUMMARY_FIELDS);
+    if (truncated) {
+      logger.warn("Job list scan hit its cap; the newest jobs may be missing", {
+        principalId: principal.id,
+        scanned: docs.length,
+      });
+    }
 
     const now = Date.now();
-    const jobs = snapshot.docs
+    const jobs = docs
       .map((doc) => ({ id: doc.id, data: doc.data() || {} }))
       .filter(({ data }) => {
         if (principal.kind !== "guest") return true;

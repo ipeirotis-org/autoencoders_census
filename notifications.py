@@ -91,7 +91,20 @@ MAX_WAIT = timedelta(hours=24)
 # Must match JOB_RETENTION_DAYS in frontend/server/middleware/identity.ts:
 # share links stop working this long after the job was created.
 LINK_RETENTION = timedelta(days=7)
-BATCH_LIMIT = 50
+# Candidates are read in pages of this size until none are left, so requests
+# that are still waiting can never crowd out ones that are ready.
+PAGE_SIZE = 100
+# The fields decide() reads. The scan fetches only these, so a pass does not
+# download the outlier rows of every finished job with a request outstanding.
+DECISION_FIELDS = (
+    "status",
+    "createdAt",
+    "notifyState",
+    "notifyEmail",
+    "notifyAttempts",
+    "notifyClaimedAt",
+    "notifyRequestedAt",
+)
 DEFAULT_POLL_SECONDS = 30
 SMTP_TIMEOUT_SECONDS = 20
 
@@ -338,19 +351,37 @@ def _claim(transaction, job_ref, now: datetime):
     return action, job
 
 
-def _candidates(db):
-    """Job documents that may need a notification, without duplicates."""
+def _candidates(db, page_size: int = PAGE_SIZE):
+    """
+    Every job document with a notification outstanding, without duplicates.
+
+    Reads all of them, a page at a time, ordered by document id with a cursor.
+    A fixed-size window would keep returning the same documents while their
+    jobs are still running and never reach finished jobs sorted after them.
+    Equality on one field ordered by document id needs no composite index.
+    Each snapshot carries only DECISION_FIELDS.
+    """
     seen = set()
     for state in (STATE_PENDING, STATE_SENDING):
-        query = (
-            db.collection("jobs")
-            .where(filter=firestore.FieldFilter("notifyState", "==", state))
-            .limit(BATCH_LIMIT)
-        )
-        for snapshot in query.stream():
-            if snapshot.id not in seen:
-                seen.add(snapshot.id)
-                yield snapshot
+        cursor = None
+        while True:
+            query = (
+                db.collection("jobs")
+                .where(filter=firestore.FieldFilter("notifyState", "==", state))
+                .select(list(DECISION_FIELDS))
+                .order_by("__name__")
+                .limit(page_size)
+            )
+            if cursor is not None:
+                query = query.start_after(cursor)
+            page = list(query.stream())
+            for snapshot in page:
+                if snapshot.id not in seen:
+                    seen.add(snapshot.id)
+                    yield snapshot
+            if len(page) < page_size:
+                break
+            cursor = page[-1]
 
 
 def process_pending_notifications(
@@ -370,6 +401,17 @@ def process_pending_notifications(
         job_id = snapshot.id
         job_ref = db.collection("jobs").document(job_id)
         moment = now or datetime.now(timezone.utc)
+
+        # Most candidates are simply waiting for their job. Decide that from
+        # the snapshot already in hand and keep transactions for the requests
+        # that need a write; _claim decides again on a fresh read.
+        preview, _ = decide(snapshot.to_dict() or {}, moment)
+        if preview == "wait":
+            counts["waiting"] += 1
+            continue
+        if preview == "none":
+            continue
+
         try:
             action, job = _claim(db.transaction(), job_ref, moment)
         except Exception as exc:  # noqa: BLE001 - one bad document must not stop the pass

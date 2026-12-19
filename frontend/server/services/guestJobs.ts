@@ -12,53 +12,67 @@ import { FieldValue } from '@google-cloud/firestore';
 import { firestore } from '../config/gcp-clients';
 import { logger } from '../config/logger';
 import { isGuestId } from '../middleware/identity';
+import { isPastRetention } from '../utils/jobAccess';
+import { scanOwnedJobs } from './jobQueries';
 
-/** Upper bound on jobs moved per sign-in; far above what the guest rate
- *  limits allow within one retention window. */
-const MAX_CLAIMED_JOBS = 200;
+/** Firestore allows 500 writes per batch. */
+const CLAIM_BATCH_SIZE = 400;
 
 /**
- * Re-assign every job owned by `guestId` to `userId`.
+ * Re-assign the jobs owned by `guestId` to `userId`.
  *
- * Best effort: a failure is logged and reported as 0 so sign-in itself
- * never fails because of it. Returns the number of jobs moved.
+ * Every job of the guest that is still inside the retention window is
+ * moved, however many there are. Jobs past the window are left alone: the
+ * guest was told they stop being available after it, and signing in later
+ * must not bring them back.
+ *
+ * Best effort: a failure is logged and sign-in itself never fails because
+ * of it. Returns the number of jobs moved.
  */
 export async function claimGuestJobs(guestId: unknown, userId: string): Promise<number> {
   if (!isGuestId(guestId) || !userId) return 0;
 
+  let moved = 0;
   try {
-    const snapshot = await firestore
-      .collection('jobs')
-      .where('userId', '==', guestId)
-      .limit(MAX_CLAIMED_JOBS)
-      .get();
-
-    if (snapshot.empty) return 0;
-
-    const batch = firestore.batch();
-    snapshot.docs.forEach((doc) => {
-      batch.update(doc.ref, {
+    const { docs, truncated } = await scanOwnedJobs(guestId, ['createdAt']);
+    const now = new Date();
+    const live = docs.filter((doc) => !isPastRetention(doc.data() || {}, now));
+    if (truncated) {
+      logger.warn('Guest job scan hit its cap; some jobs were not claimed', {
         userId,
-        ownerKind: 'user',
-        claimedFromGuestAt: new Date(),
-        // Account jobs are kept; drop the Firestore TTL marker set for guests.
-        expireAt: FieldValue.delete(),
+        guestId,
+        scanned: docs.length,
       });
-    });
-    await batch.commit();
+    }
 
-    logger.info('Claimed guest jobs for account', {
-      userId,
-      guestId,
-      count: snapshot.size,
-    });
-    return snapshot.size;
+    for (let start = 0; start < live.length; start += CLAIM_BATCH_SIZE) {
+      const chunk = live.slice(start, start + CLAIM_BATCH_SIZE);
+      const batch = firestore.batch();
+      chunk.forEach((doc) => {
+        batch.update(doc.ref, {
+          userId,
+          ownerKind: 'user',
+          claimedFromGuestAt: now,
+          // Account jobs are kept; drop the Firestore TTL marker set for guests.
+          expireAt: FieldValue.delete(),
+        });
+      });
+      await batch.commit();
+      moved += chunk.length;
+    }
+
+    if (moved > 0) {
+      logger.info('Claimed guest jobs for account', { userId, guestId, count: moved });
+    }
+    return moved;
   } catch (error) {
+    // Batches already committed stay moved; report those.
     logger.warn('Failed to claim guest jobs', {
       userId,
       guestId,
+      moved,
       error: error instanceof Error ? error.message : String(error),
     });
-    return 0;
+    return moved;
   }
 }

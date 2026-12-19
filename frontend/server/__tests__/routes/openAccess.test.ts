@@ -49,14 +49,25 @@ function docRef(id: string) {
   };
 }
 
-function query(field: string, value: unknown) {
+/**
+ * Query stand-in with the Firestore behaviour the list route depends on:
+ * results come back ordered by document id (not by creation time), `limit`
+ * truncates that order, and `startAfter` resumes past a cursor document.
+ */
+function query(field: string, value: unknown, limit?: number, after?: string) {
   const q: any = {
     select: () => q,
-    limit: () => q,
+    orderBy: () => q,
+    limit: (n: number) => query(field, value, n, after),
+    startAfter: (snapshot: { id: string }) => query(field, value, limit, snapshot.id),
     get: async () => {
-      const docs = [...jobs.entries()]
+      let ids = [...jobs.entries()]
         .filter(([, data]) => data[field] === value)
-        .map(([id]) => docSnapshot(id));
+        .map(([id]) => id)
+        .sort();
+      if (after !== undefined) ids = ids.filter((id) => id > after);
+      if (limit !== undefined) ids = ids.slice(0, limit);
+      const docs = ids.map((id) => docSnapshot(id));
       return { docs, empty: docs.length === 0, size: docs.length };
     },
   };
@@ -528,6 +539,57 @@ describe('GET /api/jobs', () => {
 
     expect(res.body.jobs.map((j: any) => j.jobId)).toEqual([JOB_ID]);
     expect(typeof res.body.jobs[0].expiresAt).toBe('string');
+  });
+
+  it("shows an account's newest jobs even when it owns more than one page of them", async () => {
+    // Firestore returns documents by id, which says nothing about age. The
+    // two newest jobs get ids that sort after 600 older ones, so a query
+    // that limits before sorting by date would never see them.
+    for (let i = 0; i < 600; i += 1) {
+      seedJob(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, {
+        createdAt: new Date(Date.now() - (30 + i) * DAY_MS),
+        fileName: `old-${i}.csv`,
+      });
+    }
+    seedJob('ffffffff-ffff-4fff-8fff-fffffffffff1', {
+      createdAt: new Date(Date.now() - 2 * 60 * 1000),
+      fileName: 'second-newest.csv',
+    });
+    seedJob('ffffffff-ffff-4fff-8fff-fffffffffff2', {
+      createdAt: new Date(Date.now() - 60 * 1000),
+      fileName: 'newest.csv',
+    });
+
+    const res = await request(await buildApp({ user: { id: 'user-123' } })).get('/api/jobs');
+
+    expect(res.status).toBe(200);
+    expect(res.body.jobs).toHaveLength(50);
+    expect(res.body.jobs.slice(0, 3).map((j: any) => j.fileName)).toEqual([
+      'newest.csv',
+      'second-newest.csv',
+      'old-0.csv',
+    ]);
+  });
+
+  it("finds a guest's live job behind many expired ones", async () => {
+    for (let i = 0; i < 600; i += 1) {
+      seedJob(`00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, {
+        userId: 'guest-abc',
+        ownerKind: 'guest',
+        createdAt: new Date(Date.now() - 8 * DAY_MS),
+      });
+    }
+    seedJob('ffffffff-ffff-4fff-8fff-fffffffffff1', {
+      userId: 'guest-abc',
+      ownerKind: 'guest',
+      fileName: 'today.csv',
+    });
+
+    const res = await request(
+      await buildApp({ session: { cookie: {}, guestId: 'guest-abc' } }),
+    ).get('/api/jobs');
+
+    expect(res.body.jobs.map((j: any) => j.fileName)).toEqual(['today.csv']);
   });
 });
 

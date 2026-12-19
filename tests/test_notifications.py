@@ -78,23 +78,62 @@ class FakeDocRef:
 
 
 class FakeQuery:
-    def __init__(self, store, field=None, value=None):
-        self._store, self._field, self._value = store, field, value
+    """
+    The slice of the Firestore query API the notifier uses, with the real
+    semantics that matter here: results come back ordered by document id,
+    `limit` truncates, `start_after` resumes past a cursor document, and
+    `select` returns only the named fields.
+    """
+
+    def __init__(self, db, field=None, value=None, fields=None, limit=None, after=None):
+        self._db = db
+        self._store = db.jobs
+        self._field, self._value = field, value
+        self._fields, self._limit, self._after = fields, limit, after
+
+    def _copy(self, **changes):
+        state = {
+            "field": self._field, "value": self._value, "fields": self._fields,
+            "limit": self._limit, "after": self._after,
+        }
+        state.update(changes)
+        return FakeQuery(self._db, **state)
 
     def where(self, filter=None):  # noqa: A002 - mirrors the Firestore API
         # FieldFilter keeps its arguments as field_path / op_string / value.
         assert filter.op_string == "=="
-        return FakeQuery(self._store, filter.field_path, filter.value)
+        return self._copy(field=filter.field_path, value=filter.value)
 
-    def limit(self, _n):
+    def select(self, field_paths):
+        return self._copy(fields=tuple(field_paths))
+
+    def order_by(self, field_path):
+        assert field_path == "__name__"
         return self
 
+    def limit(self, n):
+        return self._copy(limit=n)
+
+    def start_after(self, snapshot):
+        return self._copy(after=snapshot.id)
+
     def stream(self):
-        return [
-            FakeSnapshot(doc_id, data)
-            for doc_id, data in list(self._store.items())
+        self._db.pages_read += 1
+        ids = sorted(
+            doc_id for doc_id, data in self._store.items()
             if data.get(self._field) == self._value
-        ]
+        )
+        if self._after is not None:
+            ids = [doc_id for doc_id in ids if doc_id > self._after]
+        if self._limit is not None:
+            ids = ids[: self._limit]
+        snapshots = []
+        for doc_id in ids:
+            data = self._store[doc_id]
+            if self._fields is not None:
+                data = {key: data[key] for key in self._fields if key in data}
+            snapshots.append(FakeSnapshot(doc_id, data))
+        return snapshots
 
     def document(self, doc_id):
         return FakeDocRef(self._store, doc_id)
@@ -108,12 +147,15 @@ class FakeTransaction:
 class FakeDb:
     def __init__(self, jobs):
         self.jobs = jobs
+        self.pages_read = 0
+        self.transactions = 0
 
     def collection(self, name):
         assert name == "jobs"
-        return FakeQuery(self.jobs)
+        return FakeQuery(self)
 
     def transaction(self):
+        self.transactions += 1
         return FakeTransaction()
 
 
@@ -482,6 +524,127 @@ class TestProcessPendingNotifications:
         process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
 
         assert outbox.calls == 0
+
+
+class TestCandidatePaging:
+    """
+    The scan must reach every outstanding request. Reading only a fixed-size
+    window would return the same still-running jobs on every pass and never
+    get to finished jobs sorted after them.
+    """
+
+    def test_ready_job_behind_many_waiting_jobs_is_sent(self):
+        jobs = {
+            f"a-{i:04d}": make_job(status="training", notifyEmail=f"w{i}@example.com")
+            for i in range(notifications.PAGE_SIZE * 2 + 30)
+        }
+        jobs["z-ready"] = make_job(notifyEmail="ready@example.com")
+        db = FakeDb(jobs)
+        outbox = Outbox()
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert [m["To"] for m in outbox.messages] == ["ready@example.com"]
+        assert counts["sent"] == 1
+        assert counts["waiting"] == notifications.PAGE_SIZE * 2 + 30
+        assert db.jobs["z-ready"]["notifyState"] == "sent"
+
+    def test_abandoned_claim_behind_fresh_claims_is_taken_over(self):
+        fresh = {
+            "notifyState": "sending",
+            "notifyClaimedAt": NOW - timedelta(seconds=5),
+            "notifyAttempts": 1,
+        }
+        jobs = {f"a-{i:04d}": make_job(**fresh) for i in range(notifications.PAGE_SIZE + 20)}
+        jobs["z-abandoned"] = make_job(
+            notifyState="sending",
+            notifyClaimedAt=NOW - notifications.STALE_CLAIM - timedelta(minutes=1),
+            notifyAttempts=1,
+            notifyEmail="late@example.com",
+        )
+        db = FakeDb(jobs)
+        outbox = Outbox()
+
+        process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert [m["To"] for m in outbox.messages] == ["late@example.com"]
+
+    def test_every_candidate_is_visited_exactly_once(self):
+        jobs = {f"job-{i:02d}": make_job(status="training") for i in range(7)}
+        jobs["other"] = make_job(notifyState="sent")
+        db = FakeDb(jobs)
+
+        seen = [snapshot.id for snapshot in notifications._candidates(db, page_size=3)]
+
+        assert seen == [f"job-{i:02d}" for i in range(7)]
+
+    def test_a_full_last_page_ends_the_scan(self):
+        # Exactly one page of results: one more read finds nothing and stops.
+        db = FakeDb({f"job-{i}": make_job(status="training") for i in range(3)})
+
+        seen = list(notifications._candidates(db, page_size=3))
+
+        assert len(seen) == 3
+        # Two reads for "pending" (a full page, then an empty one), one for "sending".
+        assert db.pages_read == 3
+
+    def test_documents_resolved_mid_scan_do_not_shift_the_cursor(self):
+        # Sending a message takes its job out of the "pending" result set
+        # while the scan is still running; nothing may be skipped as a result.
+        jobs = {f"job-{i:02d}": make_job(notifyEmail=f"p{i}@example.com") for i in range(7)}
+        db = FakeDb(jobs)
+        outbox = Outbox()
+
+        process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert sorted(m["To"] for m in outbox.messages) == sorted(
+            f"p{i}@example.com" for i in range(7)
+        )
+
+    def test_scan_reads_only_the_decision_fields(self):
+        db = FakeDb({"job-1": make_job(outliers=[{"data": {"q1": "a"}}] * 100)})
+
+        (snapshot,) = list(notifications._candidates(db))
+
+        assert set(snapshot.to_dict()) <= set(notifications.DECISION_FIELDS)
+        assert "outliers" not in snapshot.to_dict()
+        assert "shareToken" not in snapshot.to_dict()
+
+    def test_waiting_jobs_cost_no_transaction(self):
+        db = FakeDb({f"job-{i}": make_job(status="training") for i in range(5)})
+
+        counts = process_pending_notifications(db, CONFIG, send=Outbox(), now=NOW)
+
+        assert counts["waiting"] == 5
+        assert db.transactions == 0
+
+    def test_decision_fields_cover_everything_decide_reads(self):
+        # decide() previews a projected snapshot; a field it reads but the
+        # projection omits would make the preview and the transaction disagree.
+        class Recorder(dict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self.read = set()
+
+            def get(self, key, default=None):
+                self.read.add(key)
+                return super().get(key, default)
+
+        variants = [
+            make_job(),
+            make_job(status="training"),
+            make_job(status="canceled"),
+            make_job(notifyAttempts=1, notifyClaimedAt=NOW - timedelta(hours=1)),
+            make_job(notifyState="sending", notifyClaimedAt=NOW - timedelta(hours=1), notifyAttempts=1),
+            make_job(status="training", notifyRequestedAt=None),
+        ]
+        read = set()
+        for job in variants:
+            recorder = Recorder(job)
+            decide(recorder, NOW)
+            read |= recorder.read
+
+        assert read <= set(notifications.DECISION_FIELDS)
 
 
 class TestSendEmail:
