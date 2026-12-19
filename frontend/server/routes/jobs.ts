@@ -68,6 +68,7 @@ import { env } from '../config/env';
 import { storage, firestore, pubsub } from '../config/gcp-clients';
 import { cancelVertexAIJob } from '../services/vertexAi';
 import { scanOwnedJobs } from '../services/jobQueries';
+import { resumeGuestClaimMiddleware } from '../services/guestJobs';
 
 /**
  * Returns true when a GCS delete error means "object already gone".
@@ -80,6 +81,11 @@ function isGcsNotFoundError(error: unknown): boolean {
 }
 
 const router = Router();
+
+// If sign-in could not move all of this browser's guest jobs to the account,
+// finish that before any job is looked up, so the account's own analyses are
+// not answered as missing. Does nothing for every other request.
+router.use(resumeGuestClaimMiddleware);
 
 // Configuration from validated environment variables (see config/env.ts).
 const BUCKET_NAME = env.GCS_BUCKET_NAME;

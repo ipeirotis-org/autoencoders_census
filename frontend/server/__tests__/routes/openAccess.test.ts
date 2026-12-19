@@ -101,6 +101,15 @@ jest.unstable_mockModule('../../config/gcp-clients', () => ({
       doc: (id: string) => docRef(id),
       where: (field: string, _op: string, value: unknown) => query(field, value),
     })),
+    batch: () => {
+      const writes: Array<{ id: string; patch: Record<string, any> }> = [];
+      return {
+        update: (ref: { id: string }, patch: Record<string, any>) => writes.push({ id: ref.id, patch }),
+        commit: async () => {
+          for (const { id, patch } of writes) jobs.set(id, { ...(jobs.get(id) || {}), ...patch });
+        },
+      };
+    },
     runTransaction: async (fn: AnyFn) =>
       fn({
         get: async (ref: { id: string }) => docSnapshot(ref.id),
@@ -747,5 +756,61 @@ describe('POST /api/jobs/:id/notify', () => {
       expect(res.status).toBe(400);
     }
     expect(jobs.get(JOB_ID)!.notifyEmail).toBeUndefined();
+  });
+});
+
+// Sign-in moves a guest's jobs to the account. If that could not finish, the
+// signed-in session carries the guest id until a later request finishes it.
+describe('a guest claim left unfinished by sign-in', () => {
+  const pendingSession = () => ({
+    cookie: {},
+    pendingGuestClaim: { guestId: 'guest-abc', userId: 'user-123', attempts: 1 },
+  });
+  const guestJob = { userId: 'guest-abc', ownerKind: 'guest' };
+
+  it('is finished before the account lists its analyses', async () => {
+    seedJob(JOB_ID, guestJob);
+    const session: Record<string, any> = pendingSession();
+    const app = await buildApp({ user: { id: 'user-123' }, session });
+
+    const res = await request(app).get('/api/jobs');
+
+    expect(res.status).toBe(200);
+    expect(res.body.jobs.map((job: any) => job.jobId)).toEqual([JOB_ID]);
+    expect(jobs.get(JOB_ID)!.userId).toBe('user-123');
+    expect(jobs.get(JOB_ID)!.ownerKind).toBe('user');
+    expect(session.pendingGuestClaim).toBeUndefined();
+  });
+
+  it('is finished before a job page is answered, so the owner is not told 404', async () => {
+    seedJob(JOB_ID, guestJob);
+    const app = await buildApp({ user: { id: 'user-123' }, session: pendingSession() });
+
+    const res = await request(app).get(`/api/jobs/job-status/${JOB_ID}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.shareKey).toBeDefined(); // answered as the owner
+  });
+
+  it('gives nothing to a different account that ends up with the session', async () => {
+    seedJob(JOB_ID, guestJob);
+    const session: Record<string, any> = pendingSession();
+    const app = await buildApp({ user: { id: 'user-other' }, session });
+
+    const res = await request(app).get(`/api/jobs/job-status/${JOB_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(jobs.get(JOB_ID)!.userId).toBe('guest-abc');
+    expect(session.pendingGuestClaim).toBeUndefined();
+  });
+
+  it('without it, an account cannot read a guest job', async () => {
+    seedJob(JOB_ID, guestJob);
+    const app = await buildApp({ user: { id: 'user-123' } });
+
+    const res = await request(app).get(`/api/jobs/job-status/${JOB_ID}`);
+
+    expect(res.status).toBe(404);
+    expect(jobs.get(JOB_ID)!.userId).toBe('guest-abc');
   });
 });

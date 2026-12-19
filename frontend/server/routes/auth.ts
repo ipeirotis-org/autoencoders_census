@@ -25,7 +25,7 @@ import {
 } from '../models/user';
 import { logger } from '../config/logger';
 import { getPrincipal } from '../middleware/identity';
-import { claimGuestJobs } from '../services/guestJobs';
+import { claimGuestJobsAtSignIn, resumeGuestClaim } from '../services/guestJobs';
 
 const router = Router();
 
@@ -60,7 +60,8 @@ router.post('/signup', authLimiter, validateSignup, async (req: Request, res: Re
 
       logger.info('User signed up and logged in', { userId: user.id, email: user.email });
       // Anything this browser analyzed as a guest now belongs to the account.
-      const claimedJobs = await claimGuestJobs(guestId, user.id);
+      // If the move cannot finish now, the new session remembers it.
+      const claimedJobs = await claimGuestJobsAtSignIn(req, guestId, user.id);
       res.status(201).json({ user: toPublicUser(user), claimedJobs });
     });
   } catch (error) {
@@ -99,7 +100,8 @@ router.post('/login', authLimiter, validateLogin, (req: Request, res: Response, 
       logger.info('User logged in', { userId: user.id, email: user.email });
 
       // Anything this browser analyzed as a guest now belongs to the account.
-      const claimedJobs = await claimGuestJobs(guestId, user.id);
+      // If the move cannot finish now, the new session remembers it.
+      const claimedJobs = await claimGuestJobsAtSignIn(req, guestId, user.id);
 
       // Strip passwordHash and verification/reset secrets before returning
       res.json({ user: toPublicUser(user), claimedJobs });
@@ -144,7 +146,10 @@ router.get('/me', requireAuth, (req: Request, res: Response) => {
  * that uploads do not need an account. `guest` is true once this browser
  * has started an upload and therefore owns jobs worth saving.
  */
-router.get('/session', (req: Request, res: Response) => {
+router.get('/session', async (req: Request, res: Response) => {
+  // The page calls this on load, which makes it the first chance to finish
+  // moving guest jobs that sign-in could not move. No-op otherwise.
+  await resumeGuestClaim(req);
   const principal = getPrincipal(req);
   res.json({
     user: principal?.kind === 'user' ? toPublicUser(req.user as any) : null,

@@ -1198,6 +1198,31 @@ def build_results_export(df, predicted_df, score_column='reconstruction_error'):
     return export.rename(columns=_csv_safe).map(_csv_safe)
 
 
+def decode_predictions(vectorizer, predictions, columns, index, job_id=None):
+    """Turn reconstructions back into category labels, or None if that fails.
+
+    The labels only add detail to results that are already computed ("the
+    model expected X" beside a contribution, the predicted columns of the
+    export), so a decoding problem is logged and must not fail the job.
+    """
+    try:
+        return vectorizer.tabularize_vector(
+            pd.DataFrame(predictions, columns=columns, index=index)
+        )
+    except Exception as decode_err:
+        logger.warning(
+            f"Could not decode predictions for job {job_id}: {decode_err}"
+        )
+        return None
+
+
+def predicted_value(decoded, idx, column):
+    """The decoded prediction for one cell, or None when there is none."""
+    if decoded is None or column not in decoded.columns:
+        return None
+    return decoded.at[idx, column]
+
+
 def write_results_csv(bucket, job_id, df, predicted_df):
     """Write the full per-row export to GCS and return its object name.
 
@@ -1914,12 +1939,9 @@ def process_upload_local(
             # that drove the error). tabularize_vector argmaxes each softmax
             # block and inverse-transforms it.
             top_index = list(top_outliers.index)
-            decoded_predictions = vectorizer.tabularize_vector(
-                pd.DataFrame(
-                    predictions_np[top_index],
-                    columns=vectorized_df.columns,
-                    index=top_index,
-                )
+            decoded_predictions = decode_predictions(
+                vectorizer, predictions_np[top_index], vectorized_df.columns,
+                top_index, job_id,
             )
 
             outliers_data = []
@@ -1946,8 +1968,7 @@ def process_upload_local(
                             'percentage': float(pct),
                             'actual': _display_value(row_dict.get(col)),
                             'predicted': _display_value(
-                                decoded_predictions.at[idx, col]
-                                if col in decoded_predictions.columns else None
+                                predicted_value(decoded_predictions, idx, col)
                             ),
                         }
                         for col, pct in capped_contribs
@@ -1958,20 +1979,20 @@ def process_upload_local(
             # 9b. Full per-row export (every row, each modelled column next to
             # the value the model reconstructed for it). The download button
             # streams this file.
+            # Without decoded predictions the export is still written, just
+            # without its "(predicted)" columns.
             results_csv_path = None
             try:
-                decoded_all = vectorizer.tabularize_vector(
-                    pd.DataFrame(
-                        predictions_np,
-                        columns=vectorized_df.columns,
-                        index=vectorized_df.index,
-                    )
+                decoded_all = decode_predictions(
+                    vectorizer, predictions_np, vectorized_df.columns,
+                    vectorized_df.index, job_id,
                 )
-                decoded_all.index = df.index
+                if decoded_all is not None:
+                    decoded_all.index = df.index
                 results_csv_path = write_results_csv(bucket, job_id, df, decoded_all)
             except Exception as csv_err:
                 logger.warning(
-                    f"Could not decode predictions for the results CSV of job {job_id}: {csv_err}"
+                    f"Could not write the results CSV of job {job_id}: {csv_err}"
                 )
 
             # 10. Save to Firestore with transactional status update (WORK-07)

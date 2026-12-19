@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 import worker
+from features.transform import Table2Vector
 
 
 class TestBuildErrorHistogram:
@@ -164,3 +165,38 @@ class TestWriteResultsCsv:
 
         frame = pd.DataFrame({"q1": ["a"], "reconstruction_error": [0.1]})
         assert worker.write_results_csv(Bucket(), "job-123", frame, None) is None
+
+
+class TestDecodePredictions:
+    """Decoded labels are display detail; they must never cost a job its results."""
+
+    def _vectorized(self):
+        # One column name is a prefix of the other's one-hot block.
+        frame = pd.DataFrame({
+            "q": ["a", "b", "a", "b"],
+            "q__extra": ["x", "y", "y", "x"],
+        })
+        vectorizer = Table2Vector({"q": "categorical", "q__extra": "categorical"})
+        return frame, vectorizer, vectorizer.vectorize_table(frame)
+
+    def test_decodes_columns_whose_names_share_a_prefix(self):
+        frame, vectorizer, vectorized = self._vectorized()
+        decoded = worker.decode_predictions(
+            vectorizer, vectorized.to_numpy(), vectorized.columns, vectorized.index, "job-1",
+        )
+        assert decoded is not None
+        pd.testing.assert_frame_equal(decoded[["q", "q__extra"]], frame, check_dtype=False)
+        assert worker.predicted_value(decoded, 1, "q") == "b"
+        assert worker.predicted_value(decoded, 1, "q__extra") == "y"
+
+    def test_a_decoding_failure_is_reported_as_none(self):
+        class Broken:
+            def tabularize_vector(self, _):
+                raise ValueError("X has 4 features, but OneHotEncoder is expecting 2")
+
+        decoded = worker.decode_predictions(Broken(), np.zeros((2, 2)), ["a", "b"], [0, 1], "job-1")
+        assert decoded is None
+
+    def test_no_prediction_without_a_decoded_frame_or_column(self):
+        assert worker.predicted_value(None, 0, "q") is None
+        assert worker.predicted_value(pd.DataFrame({"q": ["a"]}), 0, "other") is None
