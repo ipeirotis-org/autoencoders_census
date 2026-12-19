@@ -128,6 +128,7 @@ const PUBLIC_FIELDS = [
   'modelPresetRequested',
   'stats',
   'outliers',
+  'errorHistogram',
   'error',
   'errorCode',
   'errorType',

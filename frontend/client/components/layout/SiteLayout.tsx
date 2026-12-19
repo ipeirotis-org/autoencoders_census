@@ -59,7 +59,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
           <Link to="/" className="flex items-center gap-2.5" aria-label="Aletheia home">
-            <img src="/AutoEncoder_logo_black.png" alt="" className="h-8 w-8 object-contain" />
+            <img src="/aletheia_mark.png" alt="" className="h-8 w-auto" />
             <span className="text-lg font-semibold tracking-tight">Aletheia</span>
           </Link>
           <nav className="flex items-center gap-1 text-sm sm:gap-3">

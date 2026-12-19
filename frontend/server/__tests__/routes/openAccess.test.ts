@@ -14,6 +14,7 @@
 import { describe, it, expect, jest, beforeEach } from '@jest/globals';
 import express from 'express';
 import request from 'supertest';
+import { Readable } from 'stream';
 
 type AnyFn = (...args: any[]) => any;
 
@@ -78,15 +79,21 @@ const mockPublishMessage = jest.fn<AnyFn>();
 const mockGetMetadata = jest.fn<AnyFn>();
 const mockFileDelete = jest.fn<AnyFn>();
 const mockGetSignedUrl = jest.fn<AnyFn>();
+const mockCreateReadStream = jest.fn<AnyFn>();
+const mockFile = jest.fn<AnyFn>();
 
 jest.unstable_mockModule('../../config/gcp-clients', () => ({
   storage: {
     bucket: jest.fn(() => ({
-      file: jest.fn(() => ({
-        getSignedUrl: mockGetSignedUrl,
-        getMetadata: mockGetMetadata,
-        delete: mockFileDelete,
-      })),
+      file: (name: string) => {
+        mockFile(name);
+        return {
+          getSignedUrl: mockGetSignedUrl,
+          getMetadata: mockGetMetadata,
+          delete: mockFileDelete,
+          createReadStream: () => mockCreateReadStream(name),
+        };
+      },
     })),
   },
   firestore: {
@@ -180,6 +187,7 @@ function seedJob(id: string, overrides: Record<string, any> = {}) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreateReadStream.mockReset();
   jobs.clear();
   mockEnv.EMAIL_NOTIFICATIONS_ENABLED = false;
   mockPublishMessage.mockResolvedValue('msg-1');
@@ -464,6 +472,84 @@ describe('export access', () => {
 
     const withoutKey = await request(app).get(`/api/jobs/${JOB_ID}/export`);
     expect(withoutKey.status).toBe(404);
+  });
+
+  it("streams the worker's full per-row export when the job has one", async () => {
+    seedJob(JOB_ID, { resultsCsvPath: `results/${JOB_ID}.csv` });
+    mockCreateReadStream.mockImplementation(() =>
+      Readable.from(['row,q1,q1 (predicted),reconstruction_error\n', '7,a,b,0.91\n']),
+    );
+
+    const res = await request(await buildApp({ session: null }))
+      .get(`/api/jobs/${JOB_ID}/export`)
+      .query({ key: 'share-key-0123456789abcdef' });
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain(`results-${JOB_ID}.csv`);
+    expect(res.text).toBe('row,q1,q1 (predicted),reconstruction_error\n7,a,b,0.91\n');
+    expect(mockCreateReadStream).toHaveBeenCalledWith(`results/${JOB_ID}.csv`);
+  });
+
+  it('gives the full export the same access rule as the short one', async () => {
+    seedJob(JOB_ID, { resultsCsvPath: `results/${JOB_ID}.csv` });
+    const res = await request(await buildApp({ session: null })).get(`/api/jobs/${JOB_ID}/export`);
+    expect(res.status).toBe(404);
+    expect(mockCreateReadStream).not.toHaveBeenCalled();
+  });
+
+  it('never streams an object other than the job\'s own export', async () => {
+    // A document pointing somewhere else (another job's export, an upload)
+    // falls back to the rows stored on the job itself.
+    seedJob(JOB_ID, { resultsCsvPath: 'uploads/user-999/secret.csv' });
+
+    const res = await request(await buildApp({ user: { id: 'user-123' } })).get(
+      `/api/jobs/${JOB_ID}/export`,
+    );
+
+    expect(res.status).toBe(200);
+    expect(res.headers['content-disposition']).toContain(`outliers-${JOB_ID}.csv`);
+    expect(mockCreateReadStream).not.toHaveBeenCalled();
+    expect(mockFile).not.toHaveBeenCalledWith('uploads/user-999/secret.csv');
+  });
+
+  it('answers 500 when the stored export cannot be read', async () => {
+    seedJob(JOB_ID, { resultsCsvPath: `results/${JOB_ID}.csv` });
+    mockCreateReadStream.mockImplementation(
+      () =>
+        new Readable({
+          read() {
+            this.destroy(new Error('object not found'));
+          },
+        }),
+    );
+
+    const res = await request(await buildApp({ user: { id: 'user-123' } })).get(
+      `/api/jobs/${JOB_ID}/export`,
+    );
+    expect(res.status).toBe(500);
+  });
+});
+
+describe('score histogram', () => {
+  const histogram = { binEdges: [0, 0.5, 1], counts: [9, 1], totalRows: 10, outlierThreshold: 0.8 };
+
+  it('is returned to the owner and to a share-key holder', async () => {
+    seedJob(JOB_ID, { errorHistogram: histogram, resultsCsvPath: `results/${JOB_ID}.csv` });
+
+    const owner = await request(await buildApp({ user: { id: 'user-123' } })).get(
+      `/api/jobs/job-status/${JOB_ID}`,
+    );
+    const viewer = await request(await buildApp({ session: null }))
+      .get(`/api/jobs/job-status/${JOB_ID}`)
+      .query({ key: 'share-key-0123456789abcdef' });
+
+    for (const res of [owner, viewer]) {
+      expect(res.status).toBe(200);
+      expect(res.body.errorHistogram).toEqual(histogram);
+      // The storage location of the export stays internal.
+      expect(res.body).not.toHaveProperty('resultsCsvPath');
+    }
   });
 });
 

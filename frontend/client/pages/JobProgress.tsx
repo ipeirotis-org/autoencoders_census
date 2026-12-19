@@ -24,6 +24,7 @@ import { StageIndicator } from "@/components/progress/StageIndicator";
 import { DualProgressBar } from "@/components/progress/DualProgressBar";
 import { JobMetadata } from "@/components/progress/JobMetadata";
 import { OutlierTable } from "@/components/results/OutlierTable";
+import { ReconstructionErrorHistogram } from "@/components/results/ReconstructionErrorHistogram";
 import { DeleteJobDialog } from "@/components/results/DeleteJobDialog";
 import { ShareLink } from "@/components/results/ShareLink";
 import { EmailNotifyBox } from "@/components/results/EmailNotifyBox";
@@ -353,6 +354,10 @@ export default function JobProgress() {
               <Link to="/">Analyze another file</Link>
             </Button>
           </div>
+
+          {job.errorHistogram && (
+            <ReconstructionErrorHistogram histogram={job.errorHistogram} modelType={job.modelType} />
+          )}
 
           {outliers.length > 0 ? (
             <OutlierTable outliers={outliers} modelType={job.modelType} />

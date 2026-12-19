@@ -474,6 +474,34 @@ router.get("/:id/export", downloadLimiter, validateJobId, async (req, res) => {
       return res.status(410).json({ error: 'Job files have expired and are no longer available for download' });
     }
 
+    // Preferred path: stream the full per-row results CSV the worker wrote to
+    // GCS (every uploaded row, each modelled column next to the value the
+    // model expected, and the score). The worker escaped formula injection
+    // in that file, so it is streamed as written. Jobs scored before this
+    // existed have no resultsCsvPath and fall back to the listed rows below.
+    //
+    // The object name is derived from the job id, never read from the job
+    // document, so a document can only ever point at its own export.
+    if (job.resultsCsvPath === `results/${id}.csv`) {
+      res.attachment(`results-${id}.csv`);
+      res.type('text/csv');
+      const gcsStream = storage.bucket(BUCKET_NAME).file(`results/${id}.csv`).createReadStream();
+      gcsStream.on('error', (err) => {
+        logger.error("Error streaming results CSV", {
+          error: err instanceof Error ? err.message : String(err),
+          jobId: id,
+          userId: getPrincipal(req)?.id,
+        });
+        if (!res.headersSent) {
+          res.status(500).json({ error: "Failed to export CSV" });
+        } else {
+          res.destroy();
+        }
+      });
+      gcsStream.pipe(res);
+      return;
+    }
+
     const outliers = job.outliers || [];
     res.attachment(`outliers-${id}.csv`);
 
@@ -618,20 +646,24 @@ router.delete("/:id/files", validateJobId, async (req, res) => {
       }
     }
 
-    const resultFileName = `results/${id}.json`;
+    // results/{id}.json (legacy) and results/{id}.csv (full per-row export the
+    // worker now writes) are both cleaned up here.
+    const resultFileNames = [`results/${id}.json`, `results/${id}.csv`];
     let resultDeleteFailed = false;
-    try {
-      await storage.bucket(BUCKET_NAME).file(resultFileName).delete();
-      filesDeleted++;
-    } catch (error) {
-      if (isGcsNotFoundError(error)) {
-        logger.info('GCS result file already absent', { jobId: id, file: resultFileName });
-      } else {
-        resultDeleteFailed = true;
-        logger.warn('Failed to delete GCS result file', {
-          jobId: id, file: resultFileName,
-          error: error instanceof Error ? error.message : String(error)
-        });
+    for (const resultFileName of resultFileNames) {
+      try {
+        await storage.bucket(BUCKET_NAME).file(resultFileName).delete();
+        filesDeleted++;
+      } catch (error) {
+        if (isGcsNotFoundError(error)) {
+          logger.info('GCS result file already absent', { jobId: id, file: resultFileName });
+        } else {
+          resultDeleteFailed = true;
+          logger.warn('Failed to delete GCS result file', {
+            jobId: id, file: resultFileName,
+            error: error instanceof Error ? error.message : String(error)
+          });
+        }
       }
     }
 
