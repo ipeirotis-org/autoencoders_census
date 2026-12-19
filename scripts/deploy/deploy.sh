@@ -111,7 +111,11 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 say "Exporting commit ${COMMIT} to a clean directory"
 git archive HEAD | tar -x -C "$WORK"
-: > "$WORK/.empty-ignore"
+# The export holds tracked files only, so the web server upload needs nothing
+# left out. An empty .gcloudignore says so; without one gcloud would apply
+# frontend/.gitignore. (frontend/.dockerignore still applies inside the build,
+# and the worker upload keeps the repository's own .gcloudignore.)
+: > "$WORK/frontend/.gcloudignore"
 
 if want worker; then
   say "Building the worker image"
@@ -126,10 +130,7 @@ fi
 
 if want api; then
   say "Building the web server image"
-  # The export holds tracked files only, so nothing needs to be left out of
-  # the upload; frontend/.dockerignore still applies inside the build.
-  run "${GCLOUD[@]}" builds submit "$WORK/frontend" --tag="$API_IMAGE" \
-    --ignore-file="$WORK/.empty-ignore"
+  run "${GCLOUD[@]}" builds submit "$WORK/frontend" --tag="$API_IMAGE"
 
   say "Deploying the web server without traffic"
   api_args=(run deploy "$API_SERVICE" --region="$REGION" --image="$API_IMAGE" --no-traffic --tag=candidate)
