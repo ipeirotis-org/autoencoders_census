@@ -1,30 +1,28 @@
 /**
- * Main UI - dropzone, preview, results display
+ * Landing page: upload a CSV and run an analysis without an account, browse
+ * the pre-processed samples, and pick up earlier analyses.
  */
 
-import React, { useState, useCallback, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/hooks/use-toast";
 import { Dropzone } from "@/components/Dropzone";
-import { PreviewTable } from "@/components/PreviewTable"; // We reuse this for results!
-import { ResultCard } from "@/components/ResultCard";
+import { PreviewTable } from "@/components/PreviewTable";
+import { SampleGallery } from "@/components/SampleGallery";
+import { MyAnalyses } from "@/components/MyAnalyses";
+import { PreviewErrorBoundary } from "@/components/error-boundaries/PreviewErrorBoundary";
 import { parseCSVFile, type CSVParseResult } from "@/utils/csv-parser";
 import {
   uploadCsv,
-  checkJobStatus,
   fetchModelOptions,
   ApiError,
-  type JobStatus,
   type ModelMethodInfo,
   type ModelPresetInfo,
 } from "@/utils/api";
-import { resolveJobError } from "@/utils/jobErrors";
-import { logout as logoutRequest } from "@/utils/auth";
+import { formatFileSize } from "@/utils/format";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { cn } from "@/lib/utils";
-import { PreviewErrorBoundary } from "@/components/error-boundaries/PreviewErrorBoundary";
-import { ResultsErrorBoundary } from "@/components/error-boundaries/ResultsErrorBoundary";
 
 // Fallback detection methods used when /api/jobs/presets fails (e.g. offline
 // dev). Mirrors `frontend/server/utils/modelMethods.ts`.
@@ -53,15 +51,45 @@ const FALLBACK_PRESETS: ModelPresetInfo[] = [
   { id: "large", label: "Large", description: "Higher-capacity 3-layer model." },
 ];
 
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+const STEPS = [
+  {
+    title: "Upload a CSV",
+    body: "One row per respondent, one column per question. Columns with 2 to 9 distinct answers are analyzed; IDs, free text and other high-cardinality columns are set aside automatically.",
+  },
+  {
+    title: "The model learns what typical looks like",
+    body: "It learns which answers tend to go together across your whole sample. Nothing is labelled in advance and no attention-check questions are needed.",
+  },
+  {
+    title: "Review the rows that don't fit",
+    body: "Every respondent gets a score. You see the highest-scoring rows, the answers that made each one stand out, and can download the list as a CSV.",
+  },
+];
+
+/** Friendly text for a failed upload, by HTTP status. */
+function describeUploadError(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 429) {
+      return "Too many uploads from this browser or network in a short time. Wait a few minutes and try again.";
+    }
+    if (err.status === 401) {
+      return "Your browser did not keep the session cookie this site uses to tie the upload to you. Allow cookies for this site and try again.";
+    }
+    if (err.status === 413) {
+      return "That file is larger than 100 MB.";
+    }
+    return err.message;
+  }
+  return err instanceof Error ? err.message : "The upload failed. Try again.";
+}
+
 export default function Index() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<CSVParseResult | null>(null);
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [status, setStatus] = useState<JobStatus["status"]>("uploading"); // Reusing for idle state
-  const [results, setResults] = useState<any[]>([]);
+  const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [stats, setStats] = useState<any>(null);
-  const [loggingOut, setLoggingOut] = useState(false);
   // Detection method selector ('chow_liu' or 'autoencoder') plus autoencoder
   // size preset dropdown (TASKS.md 3.2). Both lists hydrate from
   // /api/jobs/presets with local fallbacks.
@@ -69,9 +97,10 @@ export default function Index() {
   const [selectedMethod, setSelectedMethod] = useState<string>("chow_liu");
   const [presets, setPresets] = useState<ModelPresetInfo[]>(FALLBACK_PRESETS);
   const [selectedPreset, setSelectedPreset] = useState<string>("auto");
-  const { toast } = useToast();
   const navigate = useNavigate();
-  const { user, setUser } = useCurrentUser();
+  const { user } = useCurrentUser();
+  const location = useLocation();
+  const queryClient = useQueryClient();
 
   // Fetch detection methods and model presets once on mount without blocking
   // rendering (FALLBACK_METHODS / FALLBACK_PRESETS render immediately).
@@ -79,373 +108,213 @@ export default function Index() {
     let cancelled = false;
     fetchModelOptions().then(({ presets: fetchedPresets, methods: fetchedMethods }) => {
       if (cancelled) return;
-      if (fetchedPresets.length > 0) {
-        setPresets(fetchedPresets);
-      }
-      if (fetchedMethods.length > 0) {
-        setMethods(fetchedMethods);
-      }
+      if (fetchedPresets.length > 0) setPresets(fetchedPresets);
+      if (fetchedMethods.length > 0) setMethods(fetchedMethods);
     });
     return () => {
       cancelled = true;
     };
   }, []);
 
-  const handleLogout = useCallback(async () => {
-    setLoggingOut(true);
-    try {
-      await logoutRequest();
-    } catch (err) {
-      // Even if the server call fails (e.g. session already gone), clear
-      // local state so the user is bounced back to the auth screen.
-      console.error("Logout request failed", err);
-    } finally {
-      // Clearing the cached user flips <AuthGate> back to <AuthScreen>.
-      setUser(null);
-      setLoggingOut(false);
-    }
-  }, [setUser]);
-
-  // Polling Logic
+  // "/#samples" from the header: scroll once the gallery has rendered.
   useEffect(() => {
-    if (!jobId || status === "complete" || status === "error") return;
-
-    const interval = setInterval(async () => {
-      try {
-        const data = await checkJobStatus(jobId);
-        if (data.status === "complete") {
-          setResults(data.outliers || []);
-          setStats(data.stats);
-          setStatus("complete");
-          toast({ title: "Analysis Complete", description: "Outliers detected successfully." });
-          clearInterval(interval);
-        } else if (data.status === "error") {
-          // TASKS.md 2.3: prefer the structured {heading, message} from
-          // resolveJobError so the UI always shows a clean, friendly
-          // failure state even when the worker didn't provide a message
-          // string (legacy error payloads, internal crashes, etc.).
-          const { heading, message } = resolveJobError(data);
-          setError(`${heading}: ${message}`);
-          setStatus("error");
-          clearInterval(interval);
-        }
-      } catch (e) {
-        // If the session expired mid-poll, bounce the user back to the
-        // auth screen so they can log in again instead of looping on 401s.
-        if (e instanceof ApiError && e.status === 401) {
-          clearInterval(interval);
-          setUser(null);
-          return;
-        }
-        console.error("Polling error", e);
+    if (!location.hash) return;
+    const id = location.hash.slice(1);
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      const target = document.getElementById(id);
+      attempts += 1;
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        window.clearInterval(timer);
+      } else if (attempts > 20) {
+        window.clearInterval(timer);
       }
-    }, 2000); // Check every 2 seconds
-
-    return () => clearInterval(interval);
-  }, [jobId, status, toast, setUser]);
+    }, 100);
+    return () => window.clearInterval(timer);
+  }, [location.hash, location.key]);
 
   const handleFileSelect = useCallback(async (selectedFile: File) => {
-    setFile(selectedFile);
     setError(null);
-    setResults([]);
-    setJobId(null);
-    setStatus("uploading"); // Reset to initial state (idle)
-
+    setPreview(null);
+    if (selectedFile.size > MAX_UPLOAD_BYTES) {
+      setFile(null);
+      setError(`That file is ${formatFileSize(selectedFile.size)}. The limit is 100 MB.`);
+      return;
+    }
+    setFile(selectedFile);
     try {
-      const parsed = await parseCSVFile(selectedFile);
-      setPreview(parsed);
-    } catch (err) {
-      setError("Failed to parse CSV preview");
+      setPreview(await parseCSVFile(selectedFile));
+    } catch {
+      setError("This file could not be read as a CSV. Check that it is comma-separated text with a header row.");
     }
   }, []);
 
   const handleUpload = useCallback(async () => {
     if (!file) return;
-    setStatus("processing"); // Show spinner
-
+    setUploading(true);
+    setError(null);
     try {
-      const presetToSend =
-        selectedMethod === "autoencoder" ? selectedPreset : undefined;
+      const presetToSend = selectedMethod === "autoencoder" ? selectedPreset : undefined;
       const response = await uploadCsv(file, presetToSend, selectedMethod);
-      // Navigate to the dedicated progress page so the user gets the
-      // full monitoring/cancel/export UI introduced in Phase 4.
+      // This browser now owns a job: refresh the session flag and the list.
+      queryClient.invalidateQueries({ queryKey: ["currentUser"] });
+      queryClient.invalidateQueries({ queryKey: ["jobs"] });
       navigate(`/job/${response.jobId}`);
-    } catch (err: any) {
-      // Session expired between page load and upload - bounce back to auth.
-      if (err instanceof ApiError && err.status === 401) {
-        setUser(null);
-        return;
-      }
-      setError(err.message);
-      setStatus("error");
+    } catch (err) {
+      setError(describeUploadError(err));
+      setUploading(false);
     }
-  }, [file, selectedMethod, selectedPreset, navigate, setUser]);
+  }, [file, selectedMethod, selectedPreset, navigate, queryClient]);
 
   const handleReset = () => {
     setFile(null);
     setPreview(null);
-    setJobId(null);
-    setResults([]);
     setError(null);
-    setStatus("uploading");
   };
-
-  const getOrderedHeaders = (row: any) => {
-    if (!row) return [];
-    // Outlier records may nest user columns under `data` (Phase 4 format)
-    // or keep them flat (legacy format). Handle both.
-    const source = row.data && typeof row.data === 'object' ? row.data : row;
-    const allHeaders = Object.keys(source);
-
-    // Remove 'reconstruction_error' from the list
-    const dataHeaders = allHeaders.filter(h => h !== 'reconstruction_error');
-
-    // Put 'reconstruction_error' at the very start
-    return ['reconstruction_error', ...dataHeaders];
-  };
-
-
-  const isProcessing = status === "processing" || (jobId && status !== "complete" && status !== "error");
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4">
-      <div className="max-w-5xl mx-auto space-y-6">
-        
-        {/* Header */}
-        <div className="flex items-center justify-between gap-4 mb-8">
-          <div className="flex items-center gap-4">
-            <img src="/AutoEncoder_logo_black.png" alt="Logo" className="w-16 h-16 object-contain" />
-            <h1 className="text-4xl font-bold text-gray-900">Outlier Detection</h1>
-          </div>
-          {user && (
-            <div className="flex items-center gap-3 text-sm">
-              <span className="text-gray-600 hidden sm:inline" title={user.email}>
-                {user.email}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleLogout}
-                disabled={loggingOut}
-              >
-                {loggingOut ? "Signing out..." : "Sign out"}
-              </Button>
+    <div className="mx-auto max-w-5xl space-y-12 px-4 py-10">
+      {/* Hero + upload */}
+      <section aria-labelledby="hero-heading">
+        <h1 id="hero-heading" className="max-w-3xl text-3xl font-bold tracking-tight text-slate-900 sm:text-4xl">
+          Find the survey responses that don&apos;t add up
+        </h1>
+        <p className="mt-3 max-w-3xl text-base leading-relaxed text-slate-600">
+          Upload a CSV of survey responses. Aletheia learns how answers in your data usually go
+          together and ranks the respondents whose answers don&apos;t fit, such as random clickers,
+          bots and pranksters. It needs no attention-check questions and no labelled examples.
+        </p>
+
+        <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-6">
+          <Dropzone onFileSelect={handleFileSelect} disabled={uploading} />
+          <p className="mt-3 text-center text-xs text-slate-500">
+            {user
+              ? "CSV up to 100 MB. The uploaded file is deleted after 7 days; the results stay in your account."
+              : "No account needed. CSV up to 100 MB. Your file and results are kept for 7 days."}
+          </p>
+
+          {error && (
+            <div role="alert" className="mt-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
+              {error}
+            </div>
+          )}
+
+          {file && preview && (
+            <div className="mt-6">
+              <h2 className="mb-2 text-sm font-semibold text-slate-900">
+                {file.name}{" "}
+                <span className="font-normal text-slate-500">({formatFileSize(file.size)})</span>
+              </h2>
+              <PreviewErrorBoundary>
+                <PreviewTable rows={preview.rows} headers={preview.headers} totalRows={preview.totalRows} />
+              </PreviewErrorBoundary>
+
+              {/* Detection Method Picker: Chow-Liu Tree vs Neural Autoencoder */}
+              <div className="mt-6">
+                <span id="detection-method-label" className="mb-2 block text-sm font-semibold text-slate-900">
+                  Detection method
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="detection-method-label"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  {methods.map((method) => {
+                    const isSelected = selectedMethod === method.id;
+                    const badge = method.id === "chow_liu" ? "Seconds" : "Several minutes";
+                    return (
+                      <button
+                        key={method.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        disabled={uploading}
+                        onClick={() => setSelectedMethod(method.id)}
+                        className={cn(
+                          "rounded-lg border p-3.5 text-left transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:opacity-60",
+                          isSelected
+                            ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
+                            : "border-slate-200 bg-white hover:border-slate-300",
+                        )}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-sm font-semibold text-slate-900">{method.label}</span>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-[11px] font-medium",
+                              isSelected ? "bg-blue-100 text-blue-800" : "bg-slate-100 text-slate-600",
+                            )}
+                          >
+                            {badge}
+                          </span>
+                        </div>
+                        <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{method.description}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* TASKS.md 3.2: Autoencoder size preset picker, shown only
+                  when the neural autoencoder is selected (Chow-Liu is
+                  closed-form with zero tuning hyperparameters). */}
+              {selectedMethod === "autoencoder" && (
+                <div className="mt-4">
+                  <label htmlFor="model-preset" className="mb-1 block text-sm font-semibold text-slate-900">
+                    Autoencoder model preset
+                  </label>
+                  <select
+                    id="model-preset"
+                    value={selectedPreset}
+                    onChange={(e) => setSelectedPreset(e.target.value)}
+                    disabled={uploading}
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100"
+                  >
+                    {presets.map((preset) => (
+                      <option key={preset.id} value={preset.id}>
+                        {preset.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {presets.find((p) => p.id === selectedPreset)?.description ||
+                      "Choose a model size for the autoencoder."}
+                  </p>
+                </div>
+              )}
+
+              <div className="mt-5 flex gap-3">
+                <Button onClick={handleUpload} disabled={uploading} size="lg" className="flex-1">
+                  {uploading ? "Uploading..." : "Run analysis"}
+                </Button>
+                <Button onClick={handleReset} variant="outline" size="lg" disabled={uploading}>
+                  Choose another file
+                </Button>
+              </div>
             </div>
           )}
         </div>
+      </section>
 
-        {/* 1. Upload Section */}
-        {!jobId && (
-          <div className="bg-white rounded-2xl shadow p-6">
-            <Dropzone onFileSelect={handleFileSelect} disabled={isProcessing} />
-            
-            {/* Input Preview */}
-            {preview && (
-              <div className="mt-6">
-                <h3 className="text-sm font-semibold mb-2">Input Preview</h3>
-                <PreviewErrorBoundary>
-                  <PreviewTable rows={preview.rows} headers={preview.headers} totalRows={preview.totalRows} />
-                </PreviewErrorBoundary>
+      <MyAnalyses />
 
-                {/* Detection Method Picker: Chow-Liu Tree vs Neural Autoencoder */}
-                <div className="mt-6">
-                  <span
-                    id="detection-method-label"
-                    className="block text-sm font-semibold mb-2 text-gray-800"
-                  >
-                    Detection method
-                  </span>
-                  <div
-                    role="radiogroup"
-                    aria-labelledby="detection-method-label"
-                    className="grid grid-cols-1 sm:grid-cols-2 gap-3"
-                  >
-                    {methods.map((method) => {
-                      const isSelected = selectedMethod === method.id;
-                      const badge =
-                        method.id === "chow_liu"
-                          ? "Fast · Deterministic"
-                          : "Deep Learning";
-                      return (
-                        <button
-                          key={method.id}
-                          type="button"
-                          role="radio"
-                          aria-checked={isSelected}
-                          disabled={isProcessing}
-                          onClick={() => setSelectedMethod(method.id)}
-                          className={cn(
-                            "text-left rounded-lg border p-3.5 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:opacity-60 disabled:cursor-not-allowed",
-                            isSelected
-                              ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
-                              : "border-gray-200 bg-white hover:border-gray-300"
-                          )}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-sm font-semibold text-gray-900">
-                              {method.label}
-                            </span>
-                            <span
-                              className={cn(
-                                "text-[11px] font-medium px-2 py-0.5 rounded-full",
-                                isSelected
-                                  ? "bg-blue-100 text-blue-800"
-                                  : "bg-gray-100 text-gray-600"
-                              )}
-                            >
-                              {badge}
-                            </span>
-                          </div>
-                          <p className="mt-1.5 text-xs text-gray-600 leading-relaxed">
-                            {method.description}
-                          </p>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+      <SampleGallery />
 
-                {/* TASKS.md 3.2: Autoencoder size preset picker — shown only
-                    when the neural autoencoder is selected (Chow-Liu is
-                    closed-form with zero tuning hyperparameters). */}
-                {selectedMethod === "autoencoder" && (
-                  <div className="mt-4">
-                    <label
-                      htmlFor="model-preset"
-                      className="block text-sm font-semibold mb-1 text-gray-800"
-                    >
-                      Autoencoder model preset
-                    </label>
-                    <select
-                      id="model-preset"
-                      value={selectedPreset}
-                      onChange={(e) => setSelectedPreset(e.target.value)}
-                      disabled={isProcessing}
-                      className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
-                    >
-                      {presets.map((preset) => (
-                        <option key={preset.id} value={preset.id}>
-                          {preset.label}
-                        </option>
-                      ))}
-                    </select>
-                    <p className="mt-1 text-xs text-gray-500">
-                      {presets.find((p) => p.id === selectedPreset)?.description ||
-                        "Choose a model size for the autoencoder."}
-                    </p>
-                  </div>
-                )}
-
-                <div className="mt-4 flex gap-4">
-                  <Button onClick={handleUpload} disabled={isProcessing} size="lg" className="flex-1">
-                    {isProcessing ? "Processing..." : "Run Analysis"}
-                  </Button>
-                  <Button onClick={handleReset} variant="outline" size="lg">Reset</Button>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 2. Processing State */}
-        {isProcessing && (
-          <div className="bg-white rounded-2xl shadow p-12 text-center">
-            <div className="animate-spin w-12 h-12 border-4 border-blue-600 border-t-transparent rounded-full mx-auto mb-4"></div>
-            <h2 className="text-xl font-semibold">Analyzing Data...</h2>
-            <p className="text-gray-500">This may take a minute. Detecting outliers.</p>
-          </div>
-        )}
-
-        {/* 3. Results Section */}
-        {status === "complete" && results.length > 0 && (
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            
-            {/* Left Column: Outlier Table (Takes 75% width) */}
-            <div className="lg:col-span-3 bg-white rounded-2xl shadow p-6">
-            <div className="flex justify-between items-center mb-6">
-              <div>
-                <h2 className="text-2xl font-bold text-green-700">Analysis Complete</h2>
-                <p className="text-gray-600">
-                  Found {results.length} outliers. 
-                  Kept {stats?.kept_columns?.length || 0} columns.
-                </p>
-              </div>
-              <Button onClick={handleReset} variant="outline">Analyze New File</Button>
-            </div>
-
-            <ResultsErrorBoundary>
-              <ResultCard type="success" message="Outliers identified successfully." />
-            </ResultsErrorBoundary>
-
-            <div className="mt-6">
-              <h3 className="text-lg font-semibold mb-3">Top Outliers</h3>
-
-              {/* [STEP 2] Update the headers prop here */}
-              <PreviewErrorBoundary>
-                <PreviewTable
-                  rows={results.map((r: any) => {
-                    // Flatten nested data/metadata structure for display.
-                    // Phase 4 outlier records nest user columns under `data`;
-                    // legacy records keep them flat. Merge both into a flat
-                    // object so PreviewTable can render column values directly.
-                    if (r.data && typeof r.data === 'object') {
-                      const { data, contributions, ...meta } = r;
-                      return { ...data, ...meta };
-                    }
-                    return r;
-                  })}
-                  headers={getOrderedHeaders(results[0])}
-                  totalRows={results.length}
-                />
-              </PreviewErrorBoundary>
-
-            </div>
-          </div>
-
-            {/* Right Column: Dropped Columns Panel (Takes 25% width) */}
-            <div className="lg:col-span-1 bg-white rounded-2xl shadow p-6 h-fit max-h-[80vh] flex flex-col">
-              <div className="mb-4">
-                <h3 className="font-bold text-gray-800 text-lg">Dropped Columns</h3>
-                <p className="text-xs text-gray-500">
-                  Removed due to high cardinality ({'>'}9) or being a single value.
-                </p>
-              </div>
-              
-              <div className="overflow-y-auto pr-2 space-y-2 flex-1">
-                {stats?.ignored_columns?.length === 0 ? (
-                  <p className="text-sm text-gray-400 italic">No columns dropped.</p>
-                ) : (
-                  stats?.ignored_columns?.map((col: any, idx: number) => (
-                    <div key={idx} className="p-3 bg-slate-50 rounded border border-slate-200 text-sm group hover:border-red-300 transition-colors">
-                      <div className="font-semibold text-slate-700 truncate" title={col.name}>
-                        {col.name}
-                      </div>
-                      <div className="flex justify-between items-center mt-1">
-                        <span className="text-xs text-slate-500">Unique Values:</span>
-                        <span className="text-xs font-mono bg-slate-200 px-1.5 py-0.5 rounded text-slate-600">
-                          {col.unique_values}
-                        </span>
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-
-          </div>
-        )}
-
-        {/* Error State */}
-        {error && (
-          <div className="bg-white rounded-2xl shadow p-6">
-             <ResultsErrorBoundary>
-               <ResultCard type="error" message={error} />
-             </ResultsErrorBoundary>
-             <Button onClick={handleReset} variant="outline" className="mt-4">Try Again</Button>
-          </div>
-        )}
-
-      </div>
+      <section aria-labelledby="how-heading">
+        <h2 id="how-heading" className="text-xl font-semibold tracking-tight text-slate-900">
+          How it works
+        </h2>
+        <ol className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
+          {STEPS.map((step, index) => (
+            <li key={step.title} className="rounded-xl border border-slate-200 bg-white p-4">
+              <p className="text-xs font-semibold text-slate-500">Step {index + 1}</p>
+              <h3 className="mt-1 text-base font-semibold text-slate-900">{step.title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-600">{step.body}</p>
+            </li>
+          ))}
+        </ol>
+      </section>
     </div>
   );
 }

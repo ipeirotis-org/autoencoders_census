@@ -1,53 +1,52 @@
 /**
- * useCurrentUser - React Query hook that exposes the current authenticated
- * user (or null if logged out) plus helpers to refresh after login/logout.
+ * useCurrentUser - React Query hook that exposes who is using the site:
+ * the signed-in account (or null) and whether this browser has guest
+ * analyses, plus helpers to refresh after signing in or out.
  *
- * Centralizing auth state in a query lets every component reactively re-render
- * when the user logs in or out without prop drilling, and lets us cache the
- * /api/auth/me result so we don't refetch on every component mount.
+ * Nothing on the site requires an account, so `user === null` is the normal
+ * state and never a reason to block a page. Components use it to decide
+ * what to offer ("Sign in to keep this"), not what to allow.
  */
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { getCurrentUser, type User } from "@/utils/auth";
+import { getSession, type SessionInfo, type User } from "@/utils/auth";
 
 export const CURRENT_USER_QUERY_KEY = ["currentUser"] as const;
 
 export function useCurrentUser() {
   const queryClient = useQueryClient();
 
-  const query = useQuery<User | null>({
+  const query = useQuery<SessionInfo>({
     queryKey: CURRENT_USER_QUERY_KEY,
-    queryFn: getCurrentUser,
-    // Don't keep retrying on 401 - getCurrentUser already converts that to
-    // null, so any thrown error here is a real failure (5xx, network) and
-    // a single retry is enough.
+    queryFn: getSession,
     retry: 1,
-    // Auth state rarely changes mid-session; refetch only on explicit
-    // window focus to catch logouts in other tabs.
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    // Auth state rarely changes mid-session; refetch on window focus to
+    // catch sign-ins and sign-outs in other tabs.
+    staleTime: 5 * 60 * 1000,
     refetchOnWindowFocus: true,
   });
 
-  /**
-   * Force a refetch of /api/auth/me. Used after login/signup to swap the
-   * cached null for the new user, and after logout to swap the cached user
-   * for null.
-   */
+  /** Re-read the session from the server. */
   const refresh = () => {
     return queryClient.invalidateQueries({ queryKey: CURRENT_USER_QUERY_KEY });
   };
 
   /**
-   * Imperatively set the cached user. Useful right after login/signup so
-   * the UI swaps to the authenticated view immediately without waiting for
-   * a network round-trip back to /api/auth/me.
+   * Set the cached user right after signing in or out, so the header and
+   * the "your analyses" list update without waiting for a round trip.
+   * Lists that depend on who is asking are refetched.
    */
   const setUser = (user: User | null) => {
-    queryClient.setQueryData(CURRENT_USER_QUERY_KEY, user);
+    // Signing in moves guest analyses into the account and signing out
+    // starts a fresh anonymous session, so either way no guest work remains.
+    queryClient.setQueryData<SessionInfo>(CURRENT_USER_QUERY_KEY, { user, guest: false });
+    queryClient.invalidateQueries({ queryKey: ["jobs"] });
+    queryClient.invalidateQueries({ queryKey: ["jobStatus"] });
   };
 
   return {
-    user: query.data ?? null,
+    user: query.data?.user ?? null,
+    isGuest: query.data?.guest ?? false,
     isLoading: query.isLoading,
     isError: query.isError,
     error: query.error,

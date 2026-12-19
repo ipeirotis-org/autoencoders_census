@@ -249,3 +249,92 @@ describe('Rate Limiting middleware', () => {
     });
   });
 });
+
+/**
+ * Anonymous traffic. Uploads no longer require an account, so the limiters
+ * must hold for callers with no user id. An earlier revision passed the
+ * request object to `ipKeyGenerator`, which made every anonymous request its
+ * own bucket (never limited); these tests pin the fixed behaviour.
+ */
+describe('Rate limiting for anonymous callers', () => {
+  it('limits requests with no user or guest id by client IP', async () => {
+    const { authLimiter } = await import('../../middleware/rateLimits');
+    const app = express();
+    app.post('/login', authLimiter, (_req, res) => {
+      res.status(200).json({ success: true });
+    });
+
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) {
+      statuses.push((await request(app).post('/login')).status);
+    }
+
+    expect(statuses.slice(0, 10).every((s) => s === 200)).toBe(true);
+    expect(statuses[10]).toBe(429);
+  });
+
+  it('keys guests by their session guest id, so guests behind one IP do not share a budget', async () => {
+    const { uploadLimiter } = await import('../../middleware/rateLimits');
+    const appFor = (guestId: string) => {
+      const app = express();
+      app.use((req, _res, next) => {
+        (req as any).session = { guestId };
+        next();
+      });
+      app.post('/start', uploadLimiter, (_req, res) => {
+        res.status(200).json({ success: true });
+      });
+      return app;
+    };
+
+    const guestA = appFor('guest-rate-a');
+    const guestB = appFor('guest-rate-b');
+
+    for (let i = 0; i < 5; i++) {
+      expect((await request(guestA).post('/start')).status).toBe(200);
+    }
+    expect((await request(guestA).post('/start')).status).toBe(429);
+    // Same IP (loopback), different guest: unaffected.
+    expect((await request(guestB).post('/start')).status).toBe(200);
+  });
+
+  it('the guest IP backstop limits anonymous callers and exempts signed-in users', async () => {
+    const { guestUploadUrlIpLimiter } = await import('../../middleware/rateLimits');
+    const { env } = await import('../../config/env');
+    const limit = env.GUEST_UPLOADS_PER_HOUR_PER_IP;
+
+    const anonymous = express();
+    anonymous.post('/upload-url', guestUploadUrlIpLimiter, (_req, res) => {
+      res.status(200).json({ success: true });
+    });
+    for (let i = 0; i < limit; i++) {
+      expect((await request(anonymous).post('/upload-url')).status).toBe(200);
+    }
+    const blocked = await request(anonymous).post('/upload-url');
+    expect(blocked.status).toBe(429);
+    expect(blocked.body.error).toContain('sign in');
+
+    // Same IP, but signed in: not subject to the guest backstop.
+    const signedIn = express();
+    signedIn.use((req, _res, next) => {
+      (req as any).user = { id: 'backstop-user' };
+      next();
+    });
+    signedIn.post('/upload-url', guestUploadUrlIpLimiter, (_req, res) => {
+      res.status(200).json({ success: true });
+    });
+    expect((await request(signedIn).post('/upload-url')).status).toBe(200);
+  });
+
+  it('ipKey returns the address string, never the request object', async () => {
+    const { ipKey, principalOrIpKey } = await import('../../middleware/rateLimits');
+    const req = { ip: '203.0.113.7' } as any;
+
+    expect(ipKey(req)).toBe('203.0.113.7');
+    expect(principalOrIpKey(req)).toBe('203.0.113.7');
+    expect(principalOrIpKey({ ip: '203.0.113.7', session: { guestId: 'guest-x' } } as any)).toBe('guest-x');
+    expect(
+      principalOrIpKey({ ip: '203.0.113.7', session: { guestId: 'guest-x' }, user: { id: 'user-1' } } as any),
+    ).toBe('user-1');
+  });
+});

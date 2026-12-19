@@ -10,6 +10,15 @@
  * 5. DELETE /:id        - Job cancellation with full resource cleanup
  * 6. DELETE /:id/files  - Manual file deletion for completed jobs
  *
+ * Open-access additions:
+ * 7. GET /              - The caller's own jobs (account or guest session)
+ * 8. POST /:id/notify   - Ask for an email when the job finishes
+ *
+ * No account is needed. Every job is owned by a principal: a signed-in user
+ * or a guest session (see middleware/identity.ts). Reads (status, export)
+ * are open to the owner and to anyone holding the job's share key; writes
+ * (cancel, delete, notify) are owner-only. See utils/jobAccess.ts.
+ *
  * Flow: Frontend → (signed URL) → GCS → Pub/Sub → worker.py → Vertex AI → Firestore → Frontend polls
  */
 
@@ -17,15 +26,39 @@ import { Router } from "express";
 import { GetSignedUrlConfig } from "@google-cloud/storage";
 import { v4 as uuidv4 } from "uuid";
 import { format } from 'fast-csv';
-import { requireAuth } from '../middleware/auth';
-import { uploadLimiter, uploadUrlLimiter, pollLimiter, downloadLimiter } from '../middleware/rateLimits';
+import {
+  ensurePrincipal,
+  getPrincipal,
+  JOB_RETENTION_MS,
+  type Principal,
+} from '../middleware/identity';
+import {
+  uploadLimiter,
+  uploadUrlLimiter,
+  pollLimiter,
+  downloadLimiter,
+  notifyLimiter,
+  guestUploadUrlIpLimiter,
+  guestStartJobIpLimiter,
+} from '../middleware/rateLimits';
 import {
   validateJobId,
   validateUploadUrl,
   validateStartJob,
+  validateNotifyRequest,
   VALID_MODEL_PRESETS,
   VALID_MODEL_TYPES,
 } from '../middleware/validation';
+import {
+  generateShareToken,
+  resolveJobAccess,
+  shareKeyFromRequest,
+  sanitizeDisplayFileName,
+  toPublicJob,
+  toJobSummary,
+  jobCreatedAt,
+  JOB_SUMMARY_FIELDS,
+} from '../utils/jobAccess';
 import { generateSafeFilename } from '../utils/fileValidation';
 import { sanitizeFormulaInjection } from '../utils/csvSanitization';
 import { MODEL_PRESETS } from '../utils/modelPresets';
@@ -62,6 +95,19 @@ const RESUMABLE_STATUSES = new Set([
   "scoring",
 ]);
 
+/** Statuses after which a job no longer changes. */
+const TERMINAL_STATUSES = new Set(["complete", "error", "canceled"]);
+
+/**
+ * Largest upload accepted for processing. Matches `validate_csv(max_size_mb=100)`
+ * in worker.py; checking here keeps the worker from downloading an oversized
+ * object into memory before rejecting it.
+ */
+const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+
+/** Most jobs returned by the "your analyses" list. */
+const MAX_LISTED_JOBS = 50;
+
 // 0. List Available Detection Methods & Model Presets (TASKS.md 3.2)
 //
 // Returns the metadata for the upload-time detection method selector and
@@ -76,13 +122,68 @@ router.get("/presets", (_req, res) => {
   res.json({ presets: MODEL_PRESETS, methods: MODEL_METHODS });
 });
 
+// 0b. List the caller's own jobs (newest first).
+//
+// Works for both kinds of principal: a signed-in user sees the account's
+// history from any device, a guest sees what this browser session started
+// within the retention window. Visitors with no session get an empty list
+// (and no session is created for them).
+//
+// The query filters on `userId` only and sorts in memory, so it needs no
+// composite Firestore index. `select()` keeps the per-job outlier rows out
+// of the read.
+router.get("/", pollLimiter, async (req, res) => {
+  const principal = getPrincipal(req);
+  if (!principal) {
+    return res.json({ jobs: [] });
+  }
+  try {
+    const snapshot = await firestore
+      .collection("jobs")
+      .where("userId", "==", principal.id)
+      .select(...JOB_SUMMARY_FIELDS)
+      .limit(200)
+      .get();
+
+    const now = Date.now();
+    const jobs = snapshot.docs
+      .map((doc) => ({ id: doc.id, data: doc.data() || {} }))
+      .filter(({ data }) => {
+        if (principal.kind !== "guest") return true;
+        const created = jobCreatedAt(data);
+        return created !== null && now - created.getTime() <= JOB_RETENTION_MS;
+      })
+      .sort((a, b) => {
+        const ta = jobCreatedAt(a.data)?.getTime() ?? 0;
+        const tb = jobCreatedAt(b.data)?.getTime() ?? 0;
+        return tb - ta;
+      })
+      .slice(0, MAX_LISTED_JOBS)
+      .map(({ id, data }) => toJobSummary(id, data));
+
+    res.json({ jobs });
+  } catch (error) {
+    logger.error("Error listing jobs", {
+      error: error instanceof Error ? error.message : String(error),
+      principalId: principal.id,
+    });
+    res.status(500).json({ error: "Failed to list jobs" });
+  }
+});
+
 // 1. Get Signed URL for Upload
-router.post("/upload-url", requireAuth, uploadUrlLimiter, validateUploadUrl, async (req, res) => {
+//
+// Open to anonymous visitors: `ensurePrincipal` mints a guest identity in
+// the session when nobody is signed in. The IP backstop runs first so a
+// client that drops its cookie on every request cannot mint unlimited guest
+// sessions.
+router.post("/upload-url", guestUploadUrlIpLimiter, ensurePrincipal, uploadUrlLimiter, validateUploadUrl, async (req, res) => {
   try {
     const { filename, contentType } = req.body;
+    const principal = (req as any).principal as Principal;
     const jobId = uuidv4();
 
-    const gcsFileName = generateSafeFilename((req as any).user.id);
+    const gcsFileName = generateSafeFilename(principal.id);
 
     // V4 signed URLs include Content-Type in the canonical request.
     // Pass through the client's declared type so the PUT matches the signed URL.
@@ -104,17 +205,30 @@ router.post("/upload-url", requireAuth, uploadUrlLimiter, validateUploadUrl, asy
   } catch (error) {
     logger.error("Error generating signed URL", {
       error: error instanceof Error ? error.message : String(error),
-      userId: (req as any).user?.id
+      userId: getPrincipal(req)?.id
     });
     res.status(500).json({ error: "Failed to generate upload URL" });
   }
 });
 
 // 2. Start Processing (Trigger Pub/Sub)
-router.post("/start-job", requireAuth, uploadLimiter, validateStartJob, async (req, res) => {
+//
+// The caller must be the principal that requested the upload URL. This
+// route does not mint a guest identity: a guest reaching it without one
+// has lost the session cookie from step 1, and a fresh identity could not
+// own the uploaded file anyway.
+router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJob, async (req, res) => {
   try {
     const { jobId, gcsFileName, modelPreset, modelType } = req.body;
-    const userId = (req as any).user.id;
+    const principal = getPrincipal(req);
+    if (!principal) {
+      return res.status(401).json({
+        error:
+          "Upload session not found. Your browser may be blocking cookies for this site. " +
+          "Allow cookies or sign in, then upload the file again.",
+      });
+    }
+    const userId = principal.id;
 
     // Authorization: ensure the caller owns the file path.
     const expectedPrefix = `uploads/${userId}/`;
@@ -123,6 +237,39 @@ router.post("/start-job", requireAuth, uploadLimiter, validateStartJob, async (r
         jobId, userId, gcsFileName,
       });
       return res.status(403).json({ error: "Forbidden: file path does not belong to caller" });
+    }
+
+    // Confirm the upload landed and is within the size limit before
+    // queueing work. The signed URL does not cap the upload size, so this
+    // is where an oversized object is turned away (and removed).
+    let fileSize: number | undefined;
+    try {
+      const [metadata] = await storage.bucket(BUCKET_NAME).file(gcsFileName).getMetadata();
+      const size = Number(metadata?.size);
+      if (Number.isFinite(size)) fileSize = size;
+    } catch (metaErr) {
+      if (isGcsNotFoundError(metaErr)) {
+        return res.status(400).json({ error: "Uploaded file not found. Please upload it again." });
+      }
+      // A metadata hiccup should not block the job; the worker enforces
+      // the same limit when it validates the CSV.
+      logger.warn("start-job: could not read upload metadata", {
+        jobId, userId, gcsFileName,
+        error: metaErr instanceof Error ? metaErr.message : String(metaErr),
+      });
+    }
+    if (fileSize !== undefined && fileSize > MAX_UPLOAD_BYTES) {
+      try {
+        await storage.bucket(BUCKET_NAME).file(gcsFileName).delete();
+      } catch (deleteErr) {
+        if (!isGcsNotFoundError(deleteErr)) {
+          logger.warn("start-job: failed to delete oversized upload", {
+            jobId, userId, gcsFileName,
+            error: deleteErr instanceof Error ? deleteErr.message : String(deleteErr),
+          });
+        }
+      }
+      return res.status(413).json({ error: "File too large. The limit is 100 MB." });
     }
 
     // Detection method chosen via the UI selector ('autoencoder' or 'chow_liu').
@@ -173,13 +320,30 @@ router.post("/start-job", requireAuth, uploadLimiter, validateStartJob, async (r
     let claimedExistingDoc = false;
     let existingStatus: string | undefined;
     try {
+      const createdAt = new Date();
       const jobDoc: Record<string, unknown> = {
         status: "queued",
-        createdAt: new Date(),
+        createdAt,
         userId,
+        ownerKind: principal.kind,
         gcsFileName,
         modelType: modelTypeForDoc,
+        // Secret for share links (`/job/<id>?key=...`); see utils/jobAccess.ts.
+        shareToken: generateShareToken(),
       };
+      const displayName = sanitizeDisplayFileName(req.body.fileName);
+      if (displayName) {
+        jobDoc.fileName = displayName;
+      }
+      if (fileSize !== undefined) {
+        jobDoc.fileSize = fileSize;
+      }
+      if (principal.kind === "guest") {
+        // Guest jobs are kept for the retention window only. `expireAt` is
+        // the field a Firestore TTL policy on the `jobs` collection group
+        // deletes on; the API also stops serving the job at that point.
+        jobDoc.expireAt = new Date(createdAt.getTime() + JOB_RETENTION_MS);
+      }
       if (presetForDoc !== undefined) {
         // Persist the requested preset on the job doc so the frontend can
         // show "Autoencoder (medium · auto)" while running / complete.
@@ -237,17 +401,21 @@ router.post("/start-job", requireAuth, uploadLimiter, validateStartJob, async (r
     logger.error("Error starting job", {
       error: error instanceof Error ? error.message : String(error),
       jobId: req.body.jobId,
-      userId: (req as any).user?.id
+      userId: getPrincipal(req)?.id
     });
     res.status(500).json({ error: "Failed to start job" });
   }
 });
 
 // 3. Check Job Status
-router.get("/job-status/:id", requireAuth, pollLimiter, validateJobId, async (req, res) => {
+//
+// Readable by the owner (account or guest session) and by anyone holding
+// the share key. Every other caller gets the same 404 as a missing job.
+// The response is an allowlisted view of the document (toPublicJob), never
+// the raw document.
+router.get("/job-status/:id", pollLimiter, validateJobId, async (req, res) => {
   try {
     const { id } = req.params;
-    const userId = (req as any).user.id;
     const doc = await firestore.collection("jobs").doc(id).get();
 
     if (!doc.exists) {
@@ -255,32 +423,32 @@ router.get("/job-status/:id", requireAuth, pollLimiter, validateJobId, async (re
     }
 
     const data = doc.data();
-
-    // Only the job owner can read status/results.
-    if (!data || data.userId !== userId) {
+    const access = resolveJobAccess(getPrincipal(req), data, shareKeyFromRequest(req));
+    if (!data || !access) {
       return res.status(404).json({ status: "not_found" });
     }
 
-    res.json(data);
+    res.json(toPublicJob(id, data, access));
   } catch (error) {
     logger.error("Error checking status", {
       error: error instanceof Error ? error.message : String(error),
       jobId: req.params.id,
-      userId: (req as any).user?.id
+      userId: getPrincipal(req)?.id
     });
     res.status(500).json({ error: "Failed to check status" });
   }
 });
 
 // 4. Export Outlier Results as CSV
-router.get("/:id/export", requireAuth, downloadLimiter, validateJobId, async (req, res) => {
+router.get("/:id/export", downloadLimiter, validateJobId, async (req, res) => {
   try {
     const { id } = req.params;
     const doc = await firestore.collection("jobs").doc(id).get();
     if (!doc.exists) return res.status(404).json({ error: 'Job not found' });
 
     const job = doc.data();
-    if (job.userId !== (req as any).user.id) {
+    // Same read rule as job-status: owner or share-key holder.
+    if (!job || !resolveJobAccess(getPrincipal(req), job, shareKeyFromRequest(req))) {
       return res.status(404).json({ error: 'Job not found' });
     }
     if (job.status !== 'complete') {
@@ -328,16 +496,18 @@ router.get("/:id/export", requireAuth, downloadLimiter, validateJobId, async (re
     logger.error("Error exporting CSV", {
       error: error instanceof Error ? error.message : String(error),
       jobId: req.params.id,
-      userId: (req as any).user?.id
+      userId: getPrincipal(req)?.id
     });
     res.status(500).json({ error: "Failed to export CSV" });
   }
 });
 
 // 5. Cancel Job with Full Resource Cleanup (transactional)
-router.delete("/:id", requireAuth, validateJobId, async (req, res) => {
+// Owner only (account or guest session); a share key does not grant this.
+router.delete("/:id", validateJobId, async (req, res) => {
   const { id } = req.params;
-  const userId = (req as any).user.id;
+  const userId = getPrincipal(req)?.id;
+  if (!userId) return res.status(404).json({ error: 'Job not found' });
   const NON_CANCELABLE = new Set(['complete', 'error']);
   let gcsFileName: string | undefined;
   let vertexJobName: string | undefined;
@@ -404,14 +574,17 @@ router.delete("/:id", requireAuth, validateJobId, async (req, res) => {
 });
 
 // 6. Manual File Deletion (completed/errored/canceled jobs)
-router.delete("/:id/files", requireAuth, validateJobId, async (req, res) => {
+// Owner only (account or guest session); a share key does not grant this.
+router.delete("/:id/files", validateJobId, async (req, res) => {
   try {
     const { id } = req.params;
+    const ownerId = getPrincipal(req)?.id;
+    if (!ownerId) return res.status(404).json({ error: 'Job not found' });
     const doc = await firestore.collection("jobs").doc(id).get();
     if (!doc.exists) return res.status(404).json({ error: 'Job not found' });
 
     const job = doc.data();
-    if (job.userId !== (req as any).user.id) {
+    if (!job || job.userId !== ownerId) {
       return res.status(404).json({ error: 'Job not found' });
     }
 
@@ -475,9 +648,64 @@ router.delete("/:id/files", requireAuth, validateJobId, async (req, res) => {
     logger.error("Error deleting job files", {
       error: error instanceof Error ? error.message : String(error),
       jobId: req.params.id,
-      userId: (req as any).user?.id
+      userId: getPrincipal(req)?.id
     });
     res.status(500).json({ error: "Failed to delete files" });
+  }
+});
+
+// 8. Request an email when the job finishes
+//
+// Owner only. The API records the address and marks the request pending;
+// the Python worker (notifications.py) sends one message when the job
+// reaches a terminal state and then removes the address from the document.
+// Disabled unless EMAIL_NOTIFICATIONS_ENABLED is set, because without a
+// configured worker the request would never be fulfilled.
+//
+// The address is not verified. The message has fixed wording (no
+// user-supplied text), one message is sent per job, and requests are rate
+// limited per principal, which bounds what a visitor can make the service
+// send to someone else's inbox.
+router.post("/:id/notify", notifyLimiter, validateJobId, validateNotifyRequest, async (req, res) => {
+  if (!env.EMAIL_NOTIFICATIONS_ENABLED) {
+    return res.status(404).json({ error: 'Email notifications are not available' });
+  }
+  const { id } = req.params;
+  const ownerId = getPrincipal(req)?.id;
+  if (!ownerId) return res.status(404).json({ error: 'Job not found' });
+
+  try {
+    const docRef = firestore.collection("jobs").doc(id);
+    // Transactional against the worker's status writes: a request is only
+    // recorded while the job is still running. Once it has finished the
+    // requester is already looking at the result, so there is nothing to send.
+    const outcome = await firestore.runTransaction(
+      async (tx): Promise<'ok' | 'not_found' | 'finished'> => {
+        const snap = await tx.get(docRef);
+        const job = snap.exists ? snap.data() : undefined;
+        if (!job || job.userId !== ownerId) return 'not_found';
+        if (TERMINAL_STATUSES.has(job.status)) return 'finished';
+        tx.update(docRef, {
+          notifyEmail: req.body.email,
+          notifyState: 'pending',
+          notifyRequestedAt: new Date(),
+        });
+        return 'ok';
+      },
+    );
+
+    if (outcome === 'not_found') return res.status(404).json({ error: 'Job not found' });
+    if (outcome === 'finished') {
+      return res.status(409).json({ error: 'This job has already finished' });
+    }
+    res.json({ success: true, notifyState: 'pending' });
+  } catch (error) {
+    logger.error("Error recording notification request", {
+      error: error instanceof Error ? error.message : String(error),
+      jobId: id,
+      userId: ownerId,
+    });
+    res.status(500).json({ error: "Failed to save notification request" });
   }
 });
 

@@ -1,0 +1,1583 @@
+{
+ "id": "yrbs-2017",
+ "title": "Youth Risk Behavior Survey 2017",
+ "topic": "Adolescent health behaviors",
+ "population": "U.S. high school students (CDC national sample)",
+ "citation": "Kann et al. (2018)",
+ "reference": "Kann, L., et al. (2018). Youth Risk Behavior Surveillance, United States, 2017. MMWR Surveillance Summaries, 67(8).",
+ "doi": "10.15585/mmwr.ss6708a1",
+ "sourceLabel": "CDC YRBSS",
+ "sourceUrl": "https://www.cdc.gov/yrbs/data/index.html",
+ "license": "Public domain (U.S. Government work)",
+ "licenseUrl": "https://www.usa.gov/government-works",
+ "note": "",
+ "modelType": "chow_liu",
+ "stats": {
+  "total_rows": 14765,
+  "analyzed_columns": 92,
+  "columns": [
+   {
+    "name": "age",
+    "unique_values": 8
+   },
+   {
+    "name": "sex",
+    "unique_values": 3
+   },
+   {
+    "name": "grade",
+    "unique_values": 5
+   },
+   {
+    "name": "Hispanic_or_Latino",
+    "unique_values": 5
+   },
+   {
+    "name": "race",
+    "unique_values": 8
+   },
+   {
+    "name": "obese",
+    "unique_values": 3
+   },
+   {
+    "name": "overweight",
+    "unique_values": 3
+   },
+   {
+    "name": "sexual_identity",
+    "unique_values": 5
+   },
+   {
+    "name": "sex/sexual_contacts",
+    "unique_values": 5
+   },
+   {
+    "name": "sexid",
+    "unique_values": 5
+   },
+   {
+    "name": "sexid2",
+    "unique_values": 4
+   },
+   {
+    "name": "sexpart",
+    "unique_values": 5
+   },
+   {
+    "name": "sexpart2",
+    "unique_values": 4
+   },
+   {
+    "name": "seat_belt_use",
+    "unique_values": 6
+   },
+   {
+    "name": "riding_with_a_drinking_driver",
+    "unique_values": 6
+   },
+   {
+    "name": "drinking_and_driving",
+    "unique_values": 7
+   },
+   {
+    "name": "texting_and_driving",
+    "unique_values": 9
+   },
+   {
+    "name": "weapon_carrying",
+    "unique_values": 6
+   },
+   {
+    "name": "weapon_carrying_at_school",
+    "unique_values": 6
+   },
+   {
+    "name": "safety_concerns_at_school",
+    "unique_values": 6
+   },
+   {
+    "name": "threatened_at_school",
+    "unique_values": 9
+   },
+   {
+    "name": "physical_fighting",
+    "unique_values": 9
+   },
+   {
+    "name": "physical_fighting_at_school",
+    "unique_values": 9
+   },
+   {
+    "name": "forced_sexual_intercourse",
+    "unique_values": 3
+   },
+   {
+    "name": "sexual_dating_violence",
+    "unique_values": 7
+   },
+   {
+    "name": "physical_dating_violence",
+    "unique_values": 7
+   },
+   {
+    "name": "bullying_at_school",
+    "unique_values": 3
+   },
+   {
+    "name": "electronic_bullying",
+    "unique_values": 3
+   },
+   {
+    "name": "sad_or_hopeless",
+    "unique_values": 3
+   },
+   {
+    "name": "considered_suicide",
+    "unique_values": 3
+   },
+   {
+    "name": "made_a_suicide_plan",
+    "unique_values": 3
+   },
+   {
+    "name": "attempted_suicide",
+    "unique_values": 6
+   },
+   {
+    "name": "injurious_suicide_attempt",
+    "unique_values": 4
+   },
+   {
+    "name": "ever_cigarette_use",
+    "unique_values": 3
+   },
+   {
+    "name": "current_cigarette_use",
+    "unique_values": 8
+   },
+   {
+    "name": "smoking_amounts_per_day",
+    "unique_values": 8
+   },
+   {
+    "name": "electronic_vapor_product_use",
+    "unique_values": 3
+   },
+   {
+    "name": "current_electronic_vapor_product_use",
+    "unique_values": 8
+   },
+   {
+    "name": "current_cigar_use",
+    "unique_values": 8
+   },
+   {
+    "name": "ever_alcohol_use",
+    "unique_values": 8
+   },
+   {
+    "name": "initiation_of_alcohol_use",
+    "unique_values": 8
+   },
+   {
+    "name": "current_alcohol_use",
+    "unique_values": 8
+   },
+   {
+    "name": "source_of_alcohol",
+    "unique_values": 9
+   },
+   {
+    "name": "largest_number_of_drinks",
+    "unique_values": 9
+   },
+   {
+    "name": "ever_marijuana_use",
+    "unique_values": 8
+   },
+   {
+    "name": "initiation_of_marijuana_use",
+    "unique_values": 8
+   },
+   {
+    "name": "current_marijuana_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_cocaine_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_inhalant_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_heroin_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_methamphetamine_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_ecstasy_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_synthetic_marijuana_use",
+    "unique_values": 7
+   },
+   {
+    "name": "ever_steroid_use",
+    "unique_values": 7
+   },
+   {
+    "name": "illegal_injected_drug_use",
+    "unique_values": 4
+   },
+   {
+    "name": "illegal_drugs_at_school",
+    "unique_values": 3
+   },
+   {
+    "name": "ever_sexual_intercourse",
+    "unique_values": 3
+   },
+   {
+    "name": "first_sex_intercourse",
+    "unique_values": 9
+   },
+   {
+    "name": "multiple_sex_partners",
+    "unique_values": 8
+   },
+   {
+    "name": "current_sexual_activity",
+    "unique_values": 9
+   },
+   {
+    "name": "alcohol/drugs_at_sex",
+    "unique_values": 4
+   },
+   {
+    "name": "condom_use",
+    "unique_values": 4
+   },
+   {
+    "name": "birth_control_pill_use",
+    "unique_values": 9
+   },
+   {
+    "name": "perception_of_weight",
+    "unique_values": 6
+   },
+   {
+    "name": "weight_loss",
+    "unique_values": 5
+   },
+   {
+    "name": "potato_eating",
+    "unique_values": 8
+   },
+   {
+    "name": "other_vegetable_eating",
+    "unique_values": 8
+   },
+   {
+    "name": "soda_drinking",
+    "unique_values": 8
+   },
+   {
+    "name": "milk_drinking",
+    "unique_values": 8
+   },
+   {
+    "name": "breakfast_eating",
+    "unique_values": 9
+   },
+   {
+    "name": "physical_activity",
+    "unique_values": 9
+   },
+   {
+    "name": "television_watching",
+    "unique_values": 8
+   },
+   {
+    "name": "computer_not_school_work_use",
+    "unique_values": 8
+   },
+   {
+    "name": "PE_attendance",
+    "unique_values": 7
+   },
+   {
+    "name": "sports_team_participation",
+    "unique_values": 5
+   },
+   {
+    "name": "HIV_testing",
+    "unique_values": 4
+   },
+   {
+    "name": "oral_health_care",
+    "unique_values": 6
+   },
+   {
+    "name": "asthma",
+    "unique_values": 4
+   },
+   {
+    "name": "sleep_on_school_night",
+    "unique_values": 8
+   },
+   {
+    "name": "grades_in_school",
+    "unique_values": 8
+   },
+   {
+    "name": "ever_used_LSD",
+    "unique_values": 7
+   },
+   {
+    "name": "sports_drinks",
+    "unique_values": 8
+   },
+   {
+    "name": "plain_water",
+    "unique_values": 8
+   },
+   {
+    "name": "food_allergies",
+    "unique_values": 4
+   },
+   {
+    "name": "muscle_stregthening",
+    "unique_values": 9
+   },
+   {
+    "name": "indoor_tanning",
+    "unique_values": 7
+   },
+   {
+    "name": "sunburn",
+    "unique_values": 7
+   },
+   {
+    "name": "difficulty_concentrating",
+    "unique_values": 3
+   },
+   {
+    "name": "how_well_speak_English",
+    "unique_values": 5
+   },
+   {
+    "name": "weight_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "bmi_cat",
+    "unique_values": 6
+   },
+   {
+    "name": "bmipct_cat",
+    "unique_values": 5
+   }
+  ]
+ },
+ "validation": {
+  "check": "This survey has no attention check. The reference label is a screen for mischievous responders: students who claim at least three of six implausible extremes (eating carrots, salad or fruit, or drinking fruit juice four or more times a day; extreme height; extreme weight). Those six questions are withheld from the model, so it has to find these students from their other answers.",
+  "flagged": 230,
+  "baseRate": 0.0156,
+  "auc": 0.7326,
+  "precisionAt": [
+   {
+    "k": 25,
+    "flagged": 2,
+    "precision": 0.08,
+    "lift": 5.14
+   },
+   {
+    "k": 50,
+    "flagged": 3,
+    "precision": 0.06,
+    "lift": 3.85
+   },
+   {
+    "k": 100,
+    "flagged": 10,
+    "precision": 0.1,
+    "lift": 6.42
+   }
+  ],
+  "captured": [
+   {
+    "fraction": 0.1,
+    "respondents": 1476,
+    "flagged": 85,
+    "share": 0.3696
+   },
+   {
+    "fraction": 0.2,
+    "respondents": 2953,
+    "flagged": 126,
+    "share": 0.5478
+   }
+  ],
+  "deciles": [
+   {
+    "decile": 1,
+    "respondents": 1477,
+    "rate": 0.0575
+   },
+   {
+    "decile": 2,
+    "respondents": 1477,
+    "rate": 0.0284
+   },
+   {
+    "decile": 3,
+    "respondents": 1477,
+    "rate": 0.0129
+   },
+   {
+    "decile": 4,
+    "respondents": 1477,
+    "rate": 0.0115
+   },
+   {
+    "decile": 5,
+    "respondents": 1477,
+    "rate": 0.0142
+   },
+   {
+    "decile": 6,
+    "respondents": 1476,
+    "rate": 0.0088
+   },
+   {
+    "decile": 7,
+    "respondents": 1476,
+    "rate": 0.0095
+   },
+   {
+    "decile": 8,
+    "respondents": 1476,
+    "rate": 0.0047
+   },
+   {
+    "decile": 9,
+    "respondents": 1476,
+    "rate": 0.0041
+   },
+   {
+    "decile": 10,
+    "respondents": 1476,
+    "rate": 0.0041
+   }
+  ]
+ },
+ "outliers": [
+  {
+   "rank": 1,
+   "row": 101,
+   "reconstruction_error": 2.2218,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_used_LSD",
+     "percentage": 3.17,
+     "value": "40 or more times",
+     "share": 0.0047
+    },
+    {
+     "column": "source_of_alcohol",
+     "percentage": 2.8,
+     "value": "Bought in restaurant",
+     "share": 0.0028
+    },
+    {
+     "column": "weapon_carrying",
+     "percentage": 2.65,
+     "value": "2 or 3 days",
+     "share": 0.027
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 2.65,
+     "value": "1 day",
+     "share": 0.0312
+    },
+    {
+     "column": "sexpart",
+     "percentage": 2.52,
+     "value": "missing",
+     "share": 0.2338
+    },
+    {
+     "column": "sex",
+     "percentage": 2.52,
+     "value": "missing",
+     "share": 0.0086
+    }
+   ]
+  },
+  {
+   "rank": 2,
+   "row": 7168,
+   "reconstruction_error": 2.1124,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_inhalant_use",
+     "percentage": 3.35,
+     "value": "1 or 2 times",
+     "share": 0.0259
+    },
+    {
+     "column": "physical_fighting_at_school",
+     "percentage": 3.24,
+     "value": "10 or 11 times",
+     "share": 0.0005
+    },
+    {
+     "column": "attempted_suicide",
+     "percentage": 3.12,
+     "value": "1 time",
+     "share": 0.0278
+    },
+    {
+     "column": "breakfast_eating",
+     "percentage": 2.97,
+     "value": "1 day",
+     "share": 0.0601
+    },
+    {
+     "column": "ever_cocaine_use",
+     "percentage": 2.75,
+     "value": "10 to 19 times",
+     "share": 0.0057
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 2.69,
+     "value": "40 or more times",
+     "share": 0.0065
+    }
+   ]
+  },
+  {
+   "rank": 3,
+   "row": 10747,
+   "reconstruction_error": 2.001,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "source_of_alcohol",
+     "percentage": 3.39,
+     "value": "Bought at public event",
+     "share": 0.0016
+    },
+    {
+     "column": "physical_fighting",
+     "percentage": 2.93,
+     "value": "12 or more times",
+     "share": 0.0116
+    },
+    {
+     "column": "grades_in_school",
+     "percentage": 2.8,
+     "value": "None of these grades",
+     "share": 0.0034
+    },
+    {
+     "column": "weight_loss",
+     "percentage": 2.78,
+     "value": "Stay the same weight",
+     "share": 0.1241
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 2.64,
+     "value": "40 or more times",
+     "share": 0.0047
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.51,
+     "value": "Very underweight",
+     "share": 0.0263
+    }
+   ]
+  },
+  {
+   "rank": 4,
+   "row": 7758,
+   "reconstruction_error": 1.9781,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_methamphetamine_use",
+     "percentage": 4.25,
+     "value": "20 to 39 times",
+     "share": 0.0018
+    },
+    {
+     "column": "ever_sexual_intercourse",
+     "percentage": 2.86,
+     "value": "missing",
+     "share": 0.1019
+    },
+    {
+     "column": "texting_and_driving",
+     "percentage": 2.79,
+     "value": "All 30 days",
+     "share": 0.0475
+    },
+    {
+     "column": "first_sex_intercourse",
+     "percentage": 2.67,
+     "value": "missing",
+     "share": 0.1057
+    },
+    {
+     "column": "smoking_amounts_per_day",
+     "percentage": 2.61,
+     "value": "11 to 20 cigarettes",
+     "share": 0.002
+    },
+    {
+     "column": "race",
+     "percentage": 2.55,
+     "value": "Asian",
+     "share": 0.0439
+    }
+   ]
+  },
+  {
+   "rank": 5,
+   "row": 6314,
+   "reconstruction_error": 1.9768,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_heroin_use",
+     "percentage": 3.69,
+     "value": "missing",
+     "share": 0.0261
+    },
+    {
+     "column": "sexual_identity",
+     "percentage": 3.33,
+     "value": "Gay or lesbian",
+     "share": 0.0242
+    },
+    {
+     "column": "multiple_sex_partners",
+     "percentage": 3.17,
+     "value": "4 people",
+     "share": 0.0257
+    },
+    {
+     "column": "threatened_at_school",
+     "percentage": 3.09,
+     "value": "8 or 9 times",
+     "share": 0.0018
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 2.7,
+     "value": "6 or more days",
+     "share": 0.0068
+    },
+    {
+     "column": "condom_use",
+     "percentage": 2.68,
+     "value": "Yes",
+     "share": 0.1985
+    }
+   ]
+  },
+  {
+   "rank": 6,
+   "row": 10687,
+   "reconstruction_error": 1.9596,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 3.11,
+     "value": "2 or 3 days",
+     "share": 0.0158
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.75,
+     "value": "Very overweight",
+     "share": 0.0483
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 2.69,
+     "value": "10 to 19 times",
+     "share": 0.0049
+    },
+    {
+     "column": "weapon_carrying",
+     "percentage": 2.62,
+     "value": "6 or more days",
+     "share": 0.054
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 2.57,
+     "value": "20 to 39 times",
+     "share": 0.0047
+    },
+    {
+     "column": "initiation_of_marijuana_use",
+     "percentage": 2.56,
+     "value": "missing",
+     "share": 0.0289
+    }
+   ]
+  },
+  {
+   "rank": 7,
+   "row": 16,
+   "reconstruction_error": 1.9498,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_heroin_use",
+     "percentage": 3.85,
+     "value": "3 to 9 times",
+     "share": 0.0035
+    },
+    {
+     "column": "breakfast_eating",
+     "percentage": 3.64,
+     "value": "missing",
+     "share": 0.1928
+    },
+    {
+     "column": "ever_cocaine_use",
+     "percentage": 3.46,
+     "value": "40 or more times",
+     "share": 0.008
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 3.18,
+     "value": "6 or more days",
+     "share": 0.0068
+    },
+    {
+     "column": "weapon_carrying",
+     "percentage": 3.02,
+     "value": "2 or 3 days",
+     "share": 0.027
+    },
+    {
+     "column": "current_cigar_use",
+     "percentage": 2.9,
+     "value": "3 to 5 days",
+     "share": 0.0154
+    }
+   ]
+  },
+  {
+   "rank": 8,
+   "row": 3970,
+   "reconstruction_error": 1.9371,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "threatened_at_school",
+     "percentage": 3.67,
+     "value": "6 or 7 times",
+     "share": 0.003
+    },
+    {
+     "column": "weight_loss",
+     "percentage": 2.88,
+     "value": "Stay the same weight",
+     "share": 0.1241
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.6,
+     "value": "Very underweight",
+     "share": 0.0263
+    },
+    {
+     "column": "race",
+     "percentage": 2.58,
+     "value": "Am Indian / Alaska Native",
+     "share": 0.0093
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 2.49,
+     "value": "10 to 19 times",
+     "share": 0.0035
+    },
+    {
+     "column": "oral_health_care",
+     "percentage": 2.45,
+     "value": "Never",
+     "share": 0.0149
+    }
+   ]
+  },
+  {
+   "rank": 9,
+   "row": 5832,
+   "reconstruction_error": 1.9264,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "muscle_stregthening",
+     "percentage": 3.65,
+     "value": "7 days",
+     "share": 0.1031
+    },
+    {
+     "column": "difficulty_concentrating",
+     "percentage": 3.51,
+     "value": "Yes",
+     "share": 0.2333
+    },
+    {
+     "column": "sports_team_participation",
+     "percentage": 3.2,
+     "value": "3 or more teams",
+     "share": 0.0854
+    },
+    {
+     "column": "how_well_speak_English",
+     "percentage": 3.01,
+     "value": "missing",
+     "share": 0.2746
+    },
+    {
+     "column": "sleep_on_school_night",
+     "percentage": 2.77,
+     "value": "4 or less hours",
+     "share": 0.0712
+    },
+    {
+     "column": "potato_eating",
+     "percentage": 2.7,
+     "value": "missing",
+     "share": 0.05
+    }
+   ]
+  },
+  {
+   "rank": 10,
+   "row": 96,
+   "reconstruction_error": 1.9095,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_heroin_use",
+     "percentage": 3.82,
+     "value": "missing",
+     "share": 0.0261
+    },
+    {
+     "column": "first_sex_intercourse",
+     "percentage": 3.28,
+     "value": "12 years old",
+     "share": 0.0135
+    },
+    {
+     "column": "obese",
+     "percentage": 3.26,
+     "value": "missing",
+     "share": 0.1097
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 3.0,
+     "value": "10 to 19 times",
+     "share": 0.0075
+    },
+    {
+     "column": "ever_sexual_intercourse",
+     "percentage": 2.95,
+     "value": "missing",
+     "share": 0.1019
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 2.63,
+     "value": "40 or more times",
+     "share": 0.0083
+    }
+   ]
+  },
+  {
+   "rank": 11,
+   "row": 5391,
+   "reconstruction_error": 1.8942,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "sexual_identity",
+     "percentage": 3.48,
+     "value": "Gay or lesbian",
+     "share": 0.0242
+    },
+    {
+     "column": "weight_loss",
+     "percentage": 2.94,
+     "value": "Stay the same weight",
+     "share": 0.1241
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 2.91,
+     "value": "20 to 39 times",
+     "share": 0.0023
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.84,
+     "value": "Very overweight",
+     "share": 0.0483
+    },
+    {
+     "column": "physical_fighting",
+     "percentage": 2.63,
+     "value": "8 or 9 times",
+     "share": 0.0043
+    },
+    {
+     "column": "physical_dating_violence",
+     "percentage": 2.61,
+     "value": "4 or 5 times",
+     "share": 0.0062
+    }
+   ]
+  },
+  {
+   "rank": 12,
+   "row": 587,
+   "reconstruction_error": 1.8918,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "grade",
+     "percentage": 3.71,
+     "value": "11th",
+     "share": 0.244
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 3.42,
+     "value": "40 or more times",
+     "share": 0.0083
+    },
+    {
+     "column": "food_allergies",
+     "percentage": 3.4,
+     "value": "Yes",
+     "share": 0.1109
+    },
+    {
+     "column": "texting_and_driving",
+     "percentage": 3.15,
+     "value": "10 to 19 days",
+     "share": 0.0235
+    },
+    {
+     "column": "sports_team_participation",
+     "percentage": 3.07,
+     "value": "2 teams",
+     "share": 0.1334
+    },
+    {
+     "column": "physical_fighting",
+     "percentage": 2.7,
+     "value": "2 or 3 times",
+     "share": 0.0641
+    }
+   ]
+  },
+  {
+   "rank": 13,
+   "row": 3494,
+   "reconstruction_error": 1.8887,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "current_cigarette_use",
+     "percentage": 3.91,
+     "value": "missing",
+     "share": 0.0242
+    },
+    {
+     "column": "current_alcohol_use",
+     "percentage": 3.65,
+     "value": "missing",
+     "share": 0.1206
+    },
+    {
+     "column": "injurious_suicide_attempt",
+     "percentage": 3.59,
+     "value": "Did not attempt suicide",
+     "share": 0.6623
+    },
+    {
+     "column": "ever_sexual_intercourse",
+     "percentage": 3.45,
+     "value": "missing",
+     "share": 0.1019
+    },
+    {
+     "column": "made_a_suicide_plan",
+     "percentage": 3.43,
+     "value": "missing",
+     "share": 0.0152
+    },
+    {
+     "column": "threatened_at_school",
+     "percentage": 3.41,
+     "value": "missing",
+     "share": 0.0043
+    }
+   ]
+  },
+  {
+   "rank": 14,
+   "row": 14045,
+   "reconstruction_error": 1.8827,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 4.63,
+     "value": "3 to 9 times",
+     "share": 0.0133
+    },
+    {
+     "column": "illegal_injected_drug_use",
+     "percentage": 3.14,
+     "value": "1 time",
+     "share": 0.0085
+    },
+    {
+     "column": "how_well_speak_English",
+     "percentage": 2.76,
+     "value": "Not at all",
+     "share": 0.0056
+    },
+    {
+     "column": "ever_steroid_use",
+     "percentage": 2.75,
+     "value": "10 to 19 times",
+     "share": 0.0026
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 2.67,
+     "value": "1 or 2 times",
+     "share": 0.0178
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 2.5,
+     "value": "3 to 9 times",
+     "share": 0.0104
+    }
+   ]
+  },
+  {
+   "rank": 15,
+   "row": 6589,
+   "reconstruction_error": 1.88,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "ever_steroid_use",
+     "percentage": 4.15,
+     "value": "1 or 2 times",
+     "share": 0.0103
+    },
+    {
+     "column": "attempted_suicide",
+     "percentage": 3.51,
+     "value": "1 time",
+     "share": 0.0278
+    },
+    {
+     "column": "multiple_sex_partners",
+     "percentage": 2.99,
+     "value": "6 or more people",
+     "share": 0.0447
+    },
+    {
+     "column": "grade",
+     "percentage": 2.95,
+     "value": "10th",
+     "share": 0.2516
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 2.93,
+     "value": "missing",
+     "share": 0.1757
+    },
+    {
+     "column": "physical_fighting_at_school",
+     "percentage": 2.84,
+     "value": "missing",
+     "share": 0.0194
+    }
+   ]
+  },
+  {
+   "rank": 16,
+   "row": 148,
+   "reconstruction_error": 1.8654,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 3.47,
+     "value": "40 or more times",
+     "share": 0.0083
+    },
+    {
+     "column": "ever_steroid_use",
+     "percentage": 2.78,
+     "value": "10 to 19 times",
+     "share": 0.0026
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.7,
+     "value": "Very underweight",
+     "share": 0.0263
+    },
+    {
+     "column": "attempted_suicide",
+     "percentage": 2.64,
+     "value": "4 or 5 times",
+     "share": 0.0043
+    },
+    {
+     "column": "grades_in_school",
+     "percentage": 2.62,
+     "value": "Mostly F's",
+     "share": 0.0101
+    },
+    {
+     "column": "initiation_of_marijuana_use",
+     "percentage": 2.57,
+     "value": "8 years old or younger",
+     "share": 0.0123
+    }
+   ]
+  },
+  {
+   "rank": 17,
+   "row": 3140,
+   "reconstruction_error": 1.8569,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_methamphetamine_use",
+     "percentage": 3.69,
+     "value": "3 to 9 times",
+     "share": 0.0045
+    },
+    {
+     "column": "source_of_alcohol",
+     "percentage": 3.65,
+     "value": "Bought at public event",
+     "share": 0.0016
+    },
+    {
+     "column": "ever_cocaine_use",
+     "percentage": 3.55,
+     "value": "10 to 19 times",
+     "share": 0.0057
+    },
+    {
+     "column": "weapon_carrying",
+     "percentage": 3.34,
+     "value": "1 day",
+     "share": 0.0236
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 3.28,
+     "value": "2 or 3 days",
+     "share": 0.0158
+    },
+    {
+     "column": "threatened_at_school",
+     "percentage": 2.52,
+     "value": "10 or 11 times",
+     "share": 0.0009
+    }
+   ]
+  },
+  {
+   "rank": 18,
+   "row": 5888,
+   "reconstruction_error": 1.8489,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_cocaine_use",
+     "percentage": 4.01,
+     "value": "20 to 39 times",
+     "share": 0.0031
+    },
+    {
+     "column": "drinking_and_driving",
+     "percentage": 3.8,
+     "value": "6 or more times",
+     "share": 0.0058
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 3.52,
+     "value": "40 or more times",
+     "share": 0.0083
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 3.19,
+     "value": "1 day",
+     "share": 0.0312
+    },
+    {
+     "column": "ever_methamphetamine_use",
+     "percentage": 3.09,
+     "value": "1 or 2 times",
+     "share": 0.0102
+    },
+    {
+     "column": "weapon_carrying",
+     "percentage": 2.78,
+     "value": "6 or more days",
+     "share": 0.054
+    }
+   ]
+  },
+  {
+   "rank": 19,
+   "row": 6925,
+   "reconstruction_error": 1.8414,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_heroin_use",
+     "percentage": 4.69,
+     "value": "20 to 39 times",
+     "share": 0.0013
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 3.17,
+     "value": "10 to 19 times",
+     "share": 0.0035
+    },
+    {
+     "column": "weight_loss",
+     "percentage": 3.03,
+     "value": "Stay the same weight",
+     "share": 0.1241
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 2.73,
+     "value": "20 to 39 times",
+     "share": 0.0047
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 2.67,
+     "value": "10 to 19 times",
+     "share": 0.0049
+    },
+    {
+     "column": "oral_health_care",
+     "percentage": 2.58,
+     "value": "Never",
+     "share": 0.0149
+    }
+   ]
+  },
+  {
+   "rank": 20,
+   "row": 3601,
+   "reconstruction_error": 1.8313,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_steroid_use",
+     "percentage": 3.93,
+     "value": "20 to 39 times",
+     "share": 0.0015
+    },
+    {
+     "column": "physical_fighting",
+     "percentage": 3.39,
+     "value": "10 or 11 times",
+     "share": 0.0023
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 3.18,
+     "value": "40 or more times",
+     "share": 0.0047
+    },
+    {
+     "column": "seat_belt_use",
+     "percentage": 2.52,
+     "value": "Never",
+     "share": 0.0161
+    },
+    {
+     "column": "oral_health_care",
+     "percentage": 2.5,
+     "value": "Never",
+     "share": 0.0149
+    },
+    {
+     "column": "potato_eating",
+     "percentage": 2.47,
+     "value": "4 or more times per day",
+     "share": 0.0167
+    }
+   ]
+  },
+  {
+   "rank": 21,
+   "row": 121,
+   "reconstruction_error": 1.8139,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "threatened_at_school",
+     "percentage": 3.55,
+     "value": "12 or more times",
+     "share": 0.0082
+    },
+    {
+     "column": "safety_concerns_at_school",
+     "percentage": 3.43,
+     "value": "6 or more days",
+     "share": 0.0068
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 3.39,
+     "value": "20 to 39 times",
+     "share": 0.0023
+    },
+    {
+     "column": "sexpart",
+     "percentage": 2.88,
+     "value": "missing",
+     "share": 0.2338
+    },
+    {
+     "column": "sex",
+     "percentage": 2.88,
+     "value": "missing",
+     "share": 0.0086
+    },
+    {
+     "column": "weight_loss",
+     "percentage": 2.79,
+     "value": "Gain weight",
+     "share": 0.1522
+    }
+   ]
+  },
+  {
+   "rank": 22,
+   "row": 1571,
+   "reconstruction_error": 1.8134,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_methamphetamine_use",
+     "percentage": 4.09,
+     "value": "40 or more times",
+     "share": 0.0066
+    },
+    {
+     "column": "ever_cocaine_use",
+     "percentage": 3.72,
+     "value": "40 or more times",
+     "share": 0.008
+    },
+    {
+     "column": "ever_used_LSD",
+     "percentage": 3.52,
+     "value": "20 to 39 times",
+     "share": 0.0021
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 3.46,
+     "value": "40 or more times",
+     "share": 0.0065
+    },
+    {
+     "column": "texting_and_driving",
+     "percentage": 2.85,
+     "value": "All 30 days",
+     "share": 0.0475
+    },
+    {
+     "column": "perception_of_weight",
+     "percentage": 2.83,
+     "value": "Very overweight",
+     "share": 0.0483
+    }
+   ]
+  },
+  {
+   "rank": 23,
+   "row": 330,
+   "reconstruction_error": 1.8128,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "ever_inhalant_use",
+     "percentage": 3.52,
+     "value": "20 to 39 times",
+     "share": 0.0031
+    },
+    {
+     "column": "drinking_and_driving",
+     "percentage": 3.22,
+     "value": "2 or 3 times",
+     "share": 0.0085
+    },
+    {
+     "column": "PE_attendance",
+     "percentage": 2.72,
+     "value": "4 days",
+     "share": 0.0202
+    },
+    {
+     "column": "how_well_speak_English",
+     "percentage": 2.68,
+     "value": "Not well",
+     "share": 0.0093
+    },
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 2.58,
+     "value": "20 to 39 times",
+     "share": 0.0023
+    },
+    {
+     "column": "smoking_amounts_per_day",
+     "percentage": 2.53,
+     "value": "More than 20 cigarettes",
+     "share": 0.0033
+    }
+   ]
+  },
+  {
+   "rank": 24,
+   "row": 5632,
+   "reconstruction_error": 1.8106,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "drinking_and_driving",
+     "percentage": 4.16,
+     "value": "4 or 5 times",
+     "share": 0.0018
+    },
+    {
+     "column": "ever_inhalant_use",
+     "percentage": 4.08,
+     "value": "40 or more times",
+     "share": 0.0066
+    },
+    {
+     "column": "largest_number_of_drinks",
+     "percentage": 3.45,
+     "value": "5 drinks",
+     "share": 0.0235
+    },
+    {
+     "column": "difficulty_concentrating",
+     "percentage": 3.12,
+     "value": "missing",
+     "share": 0.2775
+    },
+    {
+     "column": "HIV_testing",
+     "percentage": 3.03,
+     "value": "missing",
+     "share": 0.0423
+    },
+    {
+     "column": "breakfast_eating",
+     "percentage": 2.91,
+     "value": "7 days",
+     "share": 0.2801
+    }
+   ]
+  },
+  {
+   "rank": 25,
+   "row": 7243,
+   "reconstruction_error": 1.8104,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "ever_synthetic_marijuana_use",
+     "percentage": 3.4,
+     "value": "20 to 39 times",
+     "share": 0.0023
+    },
+    {
+     "column": "grades_in_school",
+     "percentage": 2.7,
+     "value": "Mostly F's",
+     "share": 0.0101
+    },
+    {
+     "column": "how_well_speak_English",
+     "percentage": 2.69,
+     "value": "Not well",
+     "share": 0.0093
+    },
+    {
+     "column": "potato_eating",
+     "percentage": 2.53,
+     "value": "2 times per day",
+     "share": 0.0162
+    },
+    {
+     "column": "initiation_of_alcohol_use",
+     "percentage": 2.51,
+     "value": "missing",
+     "share": 0.0785
+    },
+    {
+     "column": "indoor_tanning",
+     "percentage": 2.49,
+     "value": "20 to 39 times",
+     "share": 0.0047
+    }
+   ]
+  }
+ ]
+}

@@ -24,8 +24,20 @@ import {
   toPublicUser,
 } from '../models/user';
 import { logger } from '../config/logger';
+import { getPrincipal } from '../middleware/identity';
+import { claimGuestJobs } from '../services/guestJobs';
 
 const router = Router();
+
+/**
+ * Guest id of the current session, if this browser uploaded anything before
+ * signing in. Must be read BEFORE `req.login`, which regenerates the session
+ * (Passport's session-fixation defense) and drops everything stored on it.
+ */
+function currentGuestId(req: Request): string | undefined {
+  const guestId = (req as any).session?.guestId;
+  return typeof guestId === 'string' ? guestId : undefined;
+}
 
 /**
  * POST /api/auth/signup
@@ -37,16 +49,19 @@ router.post('/signup', authLimiter, validateSignup, async (req: Request, res: Re
 
     // Create user (validation already handled by middleware)
     const user = await createUser(email, password);
+    const guestId = currentGuestId(req);
 
     // Log the user in
-    req.login(user, (err) => {
+    req.login(user, async (err) => {
       if (err) {
         logger.error('Login after signup failed', { error: err });
         return res.status(500).json({ error: 'Failed to log in after signup' });
       }
 
       logger.info('User signed up and logged in', { userId: user.id, email: user.email });
-      res.status(201).json({ user: toPublicUser(user) });
+      // Anything this browser analyzed as a guest now belongs to the account.
+      const claimedJobs = await claimGuestJobs(guestId, user.id);
+      res.status(201).json({ user: toPublicUser(user), claimedJobs });
     });
   } catch (error) {
     if (error instanceof Error && error.message === 'Email already registered') {
@@ -73,7 +88,9 @@ router.post('/login', authLimiter, validateLogin, (req: Request, res: Response, 
       return res.status(401).json({ error: info?.message || 'Invalid credentials' });
     }
 
-    req.login(user, (loginErr) => {
+    const guestId = currentGuestId(req);
+
+    req.login(user, async (loginErr) => {
       if (loginErr) {
         logger.error('Session creation failed', { error: loginErr });
         return res.status(500).json({ error: 'Failed to create session' });
@@ -81,8 +98,11 @@ router.post('/login', authLimiter, validateLogin, (req: Request, res: Response, 
 
       logger.info('User logged in', { userId: user.id, email: user.email });
 
+      // Anything this browser analyzed as a guest now belongs to the account.
+      const claimedJobs = await claimGuestJobs(guestId, user.id);
+
       // Strip passwordHash and verification/reset secrets before returning
-      res.json({ user: toPublicUser(user) });
+      res.json({ user: toPublicUser(user), claimedJobs });
     });
   })(req, res, next);
 });
@@ -113,6 +133,23 @@ router.get('/me', requireAuth, (req: Request, res: Response) => {
   // Strip passwordHash and verification/reset secrets before returning
   const user = req.user as any;
   res.json({ user: toPublicUser(user) });
+});
+
+/**
+ * GET /api/auth/session
+ * Who is making the request, without requiring an account.
+ *
+ * The SPA calls this on load. Unlike /me it answers 200 for anonymous
+ * visitors (`user: null`), since being signed out is the normal state now
+ * that uploads do not need an account. `guest` is true once this browser
+ * has started an upload and therefore owns jobs worth saving.
+ */
+router.get('/session', (req: Request, res: Response) => {
+  const principal = getPrincipal(req);
+  res.json({
+    user: principal?.kind === 'user' ? toPublicUser(req.user as any) : null,
+    guest: principal?.kind === 'guest',
+  });
 });
 
 /**

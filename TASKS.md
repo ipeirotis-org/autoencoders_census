@@ -70,6 +70,8 @@ Replaced the old "write `str(e)` to Firestore" path with structured error report
 ### ~~2.4 Add API authentication~~ DONE
 Full session-based authentication landed as part of the Phase 01 security foundation. `frontend/server/middleware/auth.ts` configures a Passport `LocalStrategy` (email + bcrypt-hashed password) backed by a Firestore `users` collection, with `requireAuth` middleware that returns 401 on unauthenticated requests. Sessions are signed with a `SESSION_SECRET` that envalid rejects at startup if shorter than 32 chars (`frontend/server/config/env.ts`) and stored in Firestore via `firestore-store` (`frontend/server/config/session.ts`). `requireAuth` is now applied to every mutating / data-bearing endpoint: `/api/upload`, `/api/jobs/upload-url`, `/api/jobs/start-job`, `/api/jobs/job-status/:id`, `/api/jobs/:id/export`, `DELETE /api/jobs/:id`, and `DELETE /api/jobs/:id/files`. Auth routes themselves (`/api/auth/signup`, `/login`, `/logout`, `/me`, `/request-reset`, `/reset-password`) are protected by an independent `authLimiter` rate limit. Test coverage in `frontend/server/__tests__/middleware/auth.test.ts`, `__tests__/routes/auth.test.ts`, and `__tests__/integration/security.test.ts`.
 
+**Superseded in part by Section 12.1:** the job endpoints (`upload-url`, `start-job`, `job-status`, `export`, the two `DELETE`s) no longer use `requireAuth`. They accept a signed-in user or an anonymous guest and enforce ownership per job; accounts are optional and only keep a history across browsers and devices.
+
 ### ~~2.5 Fix security issues in the upload/API pipeline~~ DONE
 All six bullets addressed by the Phase 01 security foundation plus this PR's multer fileFilter addition:
 - **Open CORS** → fixed in `frontend/server/middleware/security.ts`: `corsConfig` now uses an explicit allowlist seeded from `FRONTEND_URL` (normalized via `new URL(...).origin` so trailing slashes don't break matching), and `csrfOriginCheck` rejects mutating cross-origin requests from unlisted origins — needed because session cookies use `sameSite=none`, so CORS alone can't stop CSRF.
@@ -227,6 +229,8 @@ Create a short guide explaining: what kind of data to upload, what the outlier s
 
 ### 6.2 Add a sample dataset and walkthrough
 Include a small anonymized sample CSV in the repo (or a script to generate synthetic survey data) along with a step-by-step tutorial running the CLI pipeline and interpreting results.
+
+*Web UI half done in Section 12.3 (three pre-processed public datasets on the landing page). The CLI walkthrough is still open.*
 
 ### 6.3 Containerize the full stack
 Create a `docker-compose.yml` that runs the React frontend, Express API, and Python worker together. This enables one-command local deployment without needing three terminals.
@@ -700,7 +704,7 @@ Authoritative phased plan for taking the app public on GCP project `autoencoders
 | 1 | Hosting | **Consolidate on Cloud Run.** Delete Netlify. One Cloud Run service serves Express API + built React static assets; a second Cloud Run service runs the worker. |
 | 2 | Worker delivery | **Pub/Sub push subscription** → Cloud Run worker HTTPS endpoint, OIDC-authenticated. Scale to zero. Dead-letter topic for poison messages. |
 | 3 | Training modes | **Keep both `--mode=local` and `--mode=vertex`.** Users can pick; Vertex stays available for larger datasets. Artifact Registry + training container stay. |
-| 4 | Auth policy | **Open signup.** Email + password, no email verification, no CAPTCHA. Existing `authLimiter` (10 / 15 min / IP) is the only spam guard. Revisit if abused. |
+| 4 | Auth policy | **Open signup.** Email + password, no email verification, no CAPTCHA. Existing `authLimiter` (10 / 15 min / IP) is the only spam guard. Revisit if abused. *Since Section 12: an account is optional. Uploading and viewing results need no login; see 12.1 for the guest limits.* |
 | 5 | Domain | **Cloud Run `*.run.app` default URL for launch.** Custom domain is a later follow-up. |
 | 6 | Cloud Run sizing | API: `--cpu=1 --memory=512Mi --max-instances=3 --concurrency=40`. Worker: `--cpu=2 --memory=4Gi --max-instances=2 --concurrency=1 --timeout=3600`. |
 | 7 | Region | `us-central1` (matches existing GCS + Firestore). |
@@ -801,3 +805,73 @@ Each item keeps its original TASKS.md number; completing it updates the correspo
 | G | Docs + TASKS.md cleanup | Not started | — | — |
 
 When picking up this plan in a new session: read this section top-to-bottom, find the first phase whose status is not `DONE`, and continue from there.
+
+## 12. Open Access: Use the Demo Without an Account
+
+The web app used to put a login wall in front of everything. It now works the other way round: anyone can drop a CSV and get results, an account only adds a history that follows the user across sessions, browsers and devices, and the landing page shows pre-processed public datasets so a visitor can see what the output looks like before uploading anything. Nothing in this section has been deployed; 12.4 lists what the deployment has to set.
+
+### ~~12.1 Anonymous ("guest") uploads and results~~ DONE
+
+**Who owns a job.** `frontend/server/middleware/identity.ts` resolves every request to a *principal*: the signed-in user (`req.user.id`) or a guest (`req.session.guestId`, `guest-<uuid>`). The guest id is minted by `ensurePrincipal` only when a visitor requests an upload URL, so browsing the landing page or a sample never writes a session. A guest's session cookie lasts 7 days (`JOB_RETENTION_DAYS`). Storage paths (`uploads/<principalId>/...`), ownership checks and rate-limit keys work the same for both kinds.
+
+**Routes (`frontend/server/routes/jobs.ts`).** No job route uses `requireAuth` any more.
+- `POST /upload-url` and `POST /start-job` accept guests. `start-job` records `userId`, `ownerKind` (`user` | `guest`), the client's `fileName`, a random `shareToken`, and for guests an `expireAt` timestamp 7 days out. The file size is read from the uploaded object's GCS metadata, so a guest cannot declare a small file and upload a large one.
+- `GET /api/jobs` lists the caller's own jobs without their outlier rows (`toJobSummary`): an account sees its whole history, a guest sees what this browser started.
+- `GET /job-status/:id` and `GET /:id/export` allow the owner, or anyone presenting the job's share key as `?key=`. A link viewer gets a read-only view (`access: "link"`, no share key, no notification state). Everything that changes a job (cancel, delete, delete files, notify) is owner-only and answers 404 to everyone else, so job ids cannot be probed.
+- Guest jobs, and share-key access to any job, stop being readable 7 days after `createdAt` (`frontend/server/utils/jobAccess.ts`). `toPublicJob` builds responses from an allowlist of fields, so internal fields (`userId`, `shareToken`, `notifyEmail`, GCS paths) never reach a client.
+- `GET /api/auth/session` returns `{user|null, guest}` and never 401s, which lets the SPA ask "who am I" without an error path. `GET /api/config` exposes `{emailNotifications, retentionDays}`.
+
+**Signing in keeps guest work.** `frontend/server/services/guestJobs.ts` `claimGuestJobs()` runs on login and signup: the browser's guest jobs are re-assigned to the account, their `expireAt` is removed, and the response reports `claimedJobs` so the UI can say how many were saved.
+
+**Abuse limits (`frontend/server/middleware/rateLimits.ts`).** Limiter keys are user id, then guest id, then IP. Because a guest can get a new id by clearing cookies, anonymous uploads also count against an IP-keyed ceiling (`GUEST_UPLOADS_PER_HOUR_PER_IP`, default 60; signed-in users are exempt). The client IP comes from `app.set("trust proxy", TRUST_PROXY_HOPS)`; see 12.4 for why that number has to match the real proxy chain. This also fixes a latent bug: the previous key generator passed the request object where `ipKeyGenerator` expects an IP string.
+
+**Client.** `App.tsx` has no auth gate. Routes: `/` (upload, your analyses, samples), `/job/:id` (progress and results; reads `?key=`), `/sample/:id`, `/signin` (optional; returns to `?next=`), and a 404. A guest's job URL carries the share key, so the address bar is itself the link to come back with; the results page also shows it in a copy box with its expiry date. `SiteLayout` offers "Sign in" and never requires it. `useCurrentUser` reads `/api/auth/session`; `useJobPolling` takes the share key and stops retrying on 400/401/403/404.
+
+**Results page.** `OutlierTable` now shows each flagged row's rank, its row number in the uploaded file (`row`, written by `worker.py` for both local paths and by the Chow-Liu path of `train/task.py`), the two answers that contributed most, and the full breakdown on expand.
+
+**Tests.** `frontend/server/__tests__/routes/openAccess.test.ts` (guest upload, ownership, share key, expiry, link-viewer serialization, notify), `__tests__/middleware/identity.test.ts`, `__tests__/services/guestJobs.test.ts`, updated `rateLimits.test.ts` and `jobsModelType.test.ts`; `tests/test_chow_liu_worker.py` asserts the row numbers.
+
+### ~~12.2 "Email me when it's ready"~~ DONE (ships switched off)
+
+A visitor with a running job can leave an address and close the tab. No account is created.
+
+- **API**: `POST /api/jobs/:id/notify` (owner only, 5 per hour) stores `notifyEmail`, `notifyState: "pending"` and `notifyRequestedAt` on the job. It answers 404 unless `EMAIL_NOTIFICATIONS_ENABLED=true`, and the UI hides the box when `/api/config` says the feature is off.
+- **Sending**: `notifications.py` is a small notifier thread started by `worker.py`. It polls Firestore for `pending` requests whose job has finished, claims each one in a transaction (so two workers never send the same message), sends one plain-text + HTML message through SMTP, and deletes the address from the job document whatever the outcome. Polling Firestore, instead of sending at the point of completion, covers both training modes: Vertex jobs finish inside the training container, where the worker never sees them. Failures retry up to 3 times with back-off; a request older than 24 hours, or for a canceled job, is closed without sending. The message text is fixed and contains nothing the uploader typed (not even the file name), so the form cannot be used to send arbitrary content to third parties.
+- **Configuration (worker)**: `SMTP_HOST`, `SMTP_PORT` (587; 465 with `SMTP_SECURITY=ssl`), `SMTP_SECURITY` (`starttls` | `ssl` | `none`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM`, `APP_BASE_URL` (public origin used for the link), `NOTIFY_POLL_SECONDS` (30). With none of them set the notifier stays off; a partial configuration is logged and the worker runs without it.
+- **Fix that this depended on**: the error path of `train/task.py` used a non-merging `set()`, which replaced the whole job document and dropped its owner, share key and pending notification. It now merges.
+- **Tests**: `tests/test_notifications.py` (59 tests: configuration, message, the state machine, claiming, retries, expiry, SMTP modes).
+
+### ~~12.3 Pre-processed sample datasets~~ DONE (3 of the 9 benchmark datasets)
+
+`scripts/samples/build_samples.py` scores a public dataset with the same Chow-Liu code path an upload uses and writes static JSON to `frontend/public/samples/` (`index.json` plus one file per dataset; these are the only tracked `*.json` exceptions added to `.gitignore`). The landing page shows a card per dataset; `/sample/:id` shows how the scores line up with the survey's own attention check (base rate, share of flagged respondents among the least typical 10%, AUC, a decile chart with a table view) and the 25 least typical respondents with the answers that made each one stand out.
+
+A sample page republishes a short excerpt of row-level answers, so a dataset is published only if its source states a license that allows redistribution and its reference label is unambiguous. Published:
+
+| id | Dataset | License | Rows x questions | AUC vs. the survey's check |
+|---|---|---|---|---|
+| `yrbs-2017` | CDC Youth Risk Behavior Survey 2017 | Public domain | 14,765 x 92 | 0.73 |
+| `ogrady-2019` | O'Grady et al. (2019), moral foundations | CC BY-NC 3.0 | 355 x 72 | 0.70 |
+| `buchanan-2018` | Buchanan & Scofield (2018), MTurk response quality | CC BY 4.0 | 1,038 x 20 | 0.65 |
+
+These are the numbers this repository's loaders and Chow-Liu code produce today; they are not copied from any paper. Each sample page names its source, license and DOI.
+
+**Rebuilding**: `python scripts/samples/build_samples.py` (all published samples; needs their CSVs in `data/`) or `--only yrbs-2017` (one sample, catalog untouched; the YRBS CSV is tracked). `--all --dry-run` also scores the datasets on hold and prints a summary without writing. `tests/test_samples_build.py` checks the committed files against the catalog and the publication rule, and rebuilds the YRBS sample to catch drift between the scoring code and the committed result.
+
+### 12.4 Before and after deploying (OPEN)
+
+Deployment settings this work relies on:
+
+- **`TRUST_PROXY_HOPS`** (API, default 1): the number of proxies between the internet and the server. Cloud Run alone is 1; a load balancer in front makes it 2. Too low and every visitor shares one IP bucket (the guest ceiling then throttles everyone together); too high and a client can forge `X-Forwarded-For` to dodge the ceiling. Verify after deploy by checking the IP the server logs for a request from a known address.
+- **Sessions for guests**: guest identity lives in the session cookie, so `SESSION_SECRET` rotation or a session-store wipe disconnects guests from their jobs (their share links keep working).
+- **Firestore TTL (optional, recommended)**: guest jobs carry `expireAt` and become unreadable after 7 days, but the documents are only deleted if a TTL policy is enabled: `gcloud firestore fields ttls update expireAt --collection-group=jobs --enable-ttl`. Uploaded files are already removed by the bucket's 7-day lifecycle rule.
+- **Email**: set the `SMTP_*`, `EMAIL_FROM` and `APP_BASE_URL` variables on the worker (password via Secret Manager), then `EMAIL_NOTIFICATIONS_ENABLED=true` on the API. Use a sender domain with SPF/DKIM, or messages will land in spam.
+- **Static samples**: the build copies `frontend/public/samples/` into the SPA output. If a deployment builds from a context that applies the root `.gitignore`, confirm the JSON files are included.
+
+Open follow-ups:
+
+- **Datasets on hold** (each has a `hold` reason in `SAMPLES`): Pennycook et al. (2020) is CC BY 4.0 but `load_pennycook_1` fails on the archived file (`KeyError: 'Fake1_RT_2_1'`) and does not filter to the condition the benchmark uses; Alvarez et al. (2019) is CC0 but respondents who failed the trap questions were routed past later blocks, so skip structure rather than answer consistency drives the score (see 9.11); Moss et al. (2023) and Mastroianni & Dana (2022) are public on OSF with no stated license; Uhalt (2020) is no longer public; Ivanov et al. (2021) has no public repository.
+- **Guests and the autoencoder method**: a guest can pick the autoencoder, which in `--mode=vertex` starts a paid Vertex AI job. The upload limits bound this (5 per 15 minutes per guest, 60 per hour per IP). If cost becomes a concern, restrict guests to Chow-Liu in `start-job`.
+- **Notifier and a push-based worker**: the notifier is a polling thread inside the long-running pull worker. If the worker moves to Pub/Sub push with scale-to-zero (Section 11, Phase C), it needs another trigger, e.g. Cloud Scheduler calling an endpoint that runs `process_pending_notifications` once.
+- **Record shape**: the Vertex autoencoder path in `train/task.py` still writes flat outlier records (no `data` object, no contributions, no `row`). The UI reads them, but those jobs show less detail; write the same shape as `worker.py`.
+- **CSV export**: add the row number as a column.
+- **Signup spam**: unchanged from Section 11 (no CAPTCHA or verification); revisit together with guest abuse if either is observed.

@@ -16,6 +16,8 @@ The pipeline consists of the following steps:
 
 ## Features
 
+- **No account needed**: Drop a CSV and get results. An account is optional and only keeps a history across browsers and devices
+- **Sample datasets**: Pre-processed public survey datasets on the landing page show what the output looks like
 - **Web-Based Upload**: Drag-and-drop CSV file upload with instant preview
 - **Automatic Column Filtering**: "Rule of 9" filter - automatically selects columns with 1-9 unique values (categorical variables suitable for autoencoder analysis)
 - **Cloud ML Pipeline**: Training runs on Google Cloud Vertex AI for scalable processing
@@ -104,6 +106,53 @@ cd frontend
 npm run dev
 # Runs on http://localhost:5173
 ```
+
+---
+
+## Open Access, Share Links, Email and Samples
+
+The web app does not require a login (`TASKS.md` Section 12 has the full design).
+
+**Guests and accounts.** A visitor who uploads without signing in is a *guest*, identified by the session cookie. Their analyses are listed on the landing page in that browser, can be reopened from the results link (the URL carries a per-job key), and are available for 7 days. Signing in or creating an account moves the browser's guest analyses into the account, where they stay. Anyone holding a results link can view that analysis read-only for 7 days after the upload; only the owner can delete it.
+
+**API settings** (`frontend/.env`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `TRUST_PROXY_HOPS` | `1` | Reverse proxies in front of the server in production. Decides which address the rate limiters treat as the client IP, so it must match the real proxy chain (Cloud Run alone = 1). |
+| `GUEST_UPLOADS_PER_HOUR_PER_IP` | `60` | Ceiling on anonymous uploads per IP per hour. Signed-in users are exempt. |
+| `EMAIL_NOTIFICATIONS_ENABLED` | `false` | Shows "Email me when it's ready" on running jobs. Turn on only after the worker's mail settings below are in place. |
+
+**Email notifications** are sent by the Python worker (`notifications.py`), which starts a notifier thread when these are set:
+
+```env
+SMTP_HOST=smtp.example.org
+SMTP_PORT=587                 # 465 with SMTP_SECURITY=ssl
+SMTP_SECURITY=starttls        # starttls | ssl | none
+SMTP_USERNAME=...
+SMTP_PASSWORD=...             # keep in a secret store, not in the repo
+EMAIL_FROM="Aletheia <no-reply@example.org>"
+APP_BASE_URL=https://your-public-origin   # used for the link in the message
+NOTIFY_POLL_SECONDS=30
+```
+
+One message is sent per request, with fixed wording and a link to the results; the address is deleted from the job afterwards.
+
+**Retention.** Uploaded files are removed by a 7-day lifecycle rule on the upload bucket. Guest job documents carry an `expireAt` field and stop being readable after 7 days; to have Firestore delete them as well, enable a TTL policy once:
+
+```bash
+gcloud firestore fields ttls update expireAt --collection-group=jobs --enable-ttl
+```
+
+**Sample datasets.** The cards on the landing page are static files in `frontend/public/samples/`, produced by scoring public survey datasets with the same Chow-Liu code an upload uses and comparing the scores with each survey's own attention check:
+
+```bash
+python scripts/samples/build_samples.py --only yrbs-2017   # rebuild one (its CSV is tracked)
+python scripts/samples/build_samples.py                    # rebuild all published samples (CSVs in data/)
+python scripts/samples/build_samples.py --all --dry-run    # also score the datasets on hold; writes nothing
+```
+
+A dataset is published only when its source states a license that allows redistribution and its attention-check label is unambiguous; the others are listed in the script with the reason they are on hold.
 
 ---
 
@@ -223,5 +272,5 @@ cat $GOOGLE_APPLICATION_CREDENTIALS | jq .project_id
 ## Current Limitations
 
 - **Cold Start Latency**: Vertex AI jobs take ~10-15 minutes due to container initialization
-- **No Authentication**: API endpoints are unauthenticated (deploy on private network)
+- **Open access**: Anyone can upload without an account. Uploads are rate-limited per visitor and per IP (see "Open Access" above); there is no CAPTCHA
 - **No Job Cancellation**: Cannot cancel running jobs from UI (use GCP Console)

@@ -191,6 +191,8 @@ def train_and_predict(
                 row_dict["reconstruction_error"] = score
                 outliers_data.append({
                     "data": row_dict,
+                    # 1-based position in the uploaded file (header excluded).
+                    "row": int(pos) + 1,
                     "reconstruction_error": score,
                     "contributions": [
                         {"column": col, "percentage": float(pct)}
@@ -340,7 +342,12 @@ def train_and_predict(
         
     except Exception as e:
         logger.error(f"Job failed: {e}")
-        db.collection('jobs').document(job_id).set({"status": "error", "error": str(e)})
+        # merge=True: a plain set() replaces the whole document, which would
+        # drop the owner, the share key and any pending email notification,
+        # leaving a failed job nobody can open.
+        db.collection('jobs').document(job_id).set(
+            {"status": "error", "error": str(e)}, merge=True
+        )
         
 if __name__ == "__main__":
     # This part grabs the args passed by Vertex AI

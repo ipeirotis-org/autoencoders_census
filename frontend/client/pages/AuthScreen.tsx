@@ -1,13 +1,19 @@
 /**
- * AuthScreen - the unauthenticated landing page.
+ * AuthScreen - the optional sign-in page at /signin.
  *
- * Renders a single card with a toggle between Login and Sign-up forms.
- * On success, optimistically updates the cached current user via
- * `useCurrentUser().setUser(...)` so the parent gate immediately swaps to
- * the authenticated view without waiting for a /api/auth/me round trip.
+ * Nothing on the site requires an account. Signing in does one thing: it
+ * keeps analyses in an account, so they outlive the 7-day guest window and
+ * can be opened from any browser or device. Analyses this browser already
+ * ran as a guest move into the account on sign-in.
+ *
+ * Renders a single card with a toggle between Login and Sign-up forms. On
+ * success it updates the cached current user and returns the visitor to
+ * the page they came from (`?next=`), or home.
  */
 
 import React, { useState, useCallback } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -23,6 +29,12 @@ import { useCurrentUser } from "@/hooks/useCurrentUser";
 
 type Mode = "login" | "signup";
 
+/** Only same-site paths are accepted as a return target. */
+function safeNext(value: string | null): string {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.includes("\\")) return "/";
+  return value;
+}
+
 export default function AuthScreen() {
   const [mode, setMode] = useState<Mode>("login");
   const [email, setEmail] = useState("");
@@ -31,6 +43,10 @@ export default function AuthScreen() {
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const { setUser } = useCurrentUser();
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const [searchParams] = useSearchParams();
+  const next = safeNext(searchParams.get("next"));
 
   const switchMode = (next: Mode) => {
     setMode(next);
@@ -57,13 +73,21 @@ export default function AuthScreen() {
 
       setSubmitting(true);
       try {
-        const user =
+        const { user, claimedJobs } =
           mode === "login"
             ? await login(email, password)
             : await signup(email, password);
-        // Optimistically populate the cached current user. The parent
-        // <AuthGate> re-renders into the authenticated view immediately.
         setUser(user);
+        if (claimedJobs > 0) {
+          toast({
+            title: "Saved to your account",
+            description:
+              claimedJobs === 1
+                ? "The analysis you ran in this browser is now in your account."
+                : `The ${claimedJobs} analyses you ran in this browser are now in your account.`,
+          });
+        }
+        navigate(next, { replace: true });
       } catch (err) {
         if (err instanceof AuthError) {
           setError(err.message);
@@ -74,11 +98,11 @@ export default function AuthScreen() {
         setSubmitting(false);
       }
     },
-    [mode, email, password, confirm, setUser],
+    [mode, email, password, confirm, setUser, navigate, next, toast],
   );
 
   return (
-    <div className="min-h-screen bg-slate-50 flex items-center justify-center px-4 py-12">
+    <div className="flex items-center justify-center px-4 py-12">
       <Card className="w-full max-w-md bg-white">
         <CardHeader className="text-center">
           <div className="flex justify-center mb-3">
@@ -92,9 +116,12 @@ export default function AuthScreen() {
             {mode === "login" ? "Sign in" : "Create an account"}
           </CardTitle>
           <CardDescription>
-            {mode === "login"
-              ? "Sign in to upload data and run outlier analysis."
-              : "Sign up to upload data and run outlier analysis."}
+            An account keeps your analyses beyond 7 days and lets you open them on any device.
+            You don&apos;t need one to{" "}
+            <Link to="/" className="font-medium text-blue-700 hover:underline">
+              run an analysis
+            </Link>
+            .
           </CardDescription>
         </CardHeader>
         <CardContent>

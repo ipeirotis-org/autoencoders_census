@@ -24,6 +24,7 @@ import { authRouter } from "./routes/auth";
 import { corsConfig, helmetConfig, csrfOriginCheck } from "./middleware/security";
 import { errorHandler } from "./middleware/errorHandler";
 import { requireAuth } from "./middleware/auth";
+import { JOB_RETENTION_DAYS } from "./middleware/identity";
 import { uploadLimiter } from "./middleware/rateLimits";
 import { validateCSVContent, generateSafeFilename } from "./utils/fileValidation";
 import { sessionConfig } from "./config/session";
@@ -126,8 +127,14 @@ export function createServer() {
   // Without this, `cookie.secure: true` on the session causes express-session
   // to refuse to issue session cookies (it sees req.secure === false), and
   // every subsequent authenticated request returns 401.
+  //
+  // The hop count also decides which address `req.ip` reports, and the
+  // rate limiters key anonymous traffic on it. One hop is right for Cloud
+  // Run on its own; set TRUST_PROXY_HOPS when a load balancer or another
+  // proxy sits in front, or every visitor will appear to share that
+  // proxy's address.
   if (env.NODE_ENV === "production") {
-    app.set("trust proxy", 1);
+    app.set("trust proxy", env.TRUST_PROXY_HOPS);
   }
 
   // Security middleware - apply BEFORE routes
@@ -146,12 +153,23 @@ export function createServer() {
   // Health Check
   app.get("/api/ping", (_req, res) => res.json({ message: "pong" }));
 
+  // Public feature flags the SPA needs before anyone signs in.
+  app.get("/api/config", (_req, res) =>
+    res.json({
+      emailNotifications: env.EMAIL_NOTIFICATIONS_ENABLED,
+      retentionDays: JOB_RETENTION_DAYS,
+    })
+  );
+
   // Routes
   app.use("/api/auth", authRouter);
   app.use("/api/jobs", jobsRouter);
 
   // --- The Main Upload Route ---
   // (keep this as a fallback, but new frontend uses the 'jobsRouter' endpoints instead)
+  // Unlike the jobsRouter flow this route still requires an account: it
+  // buffers the whole file in server memory, which is not something to
+  // offer anonymous traffic.
   app.post("/api/upload", requireAuth, uploadLimiter, upload.single("file"), async (req, res, next) => {
     try {
       if (!req.file) {

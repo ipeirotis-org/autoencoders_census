@@ -1,0 +1,530 @@
+"""
+Tests for the "email me when it's ready" notifier (notifications.py).
+
+Firestore is replaced by a small in-memory fake: a dict of job documents with
+just enough of the client surface (collection/where/limit/stream, document,
+transaction) for the notifier to run. conftest.py turns
+``firestore.transactional`` into a pass-through, so ``_claim`` runs as a plain
+function against the fake transaction.
+"""
+
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from google.cloud import firestore
+
+import notifications
+from notifications import (
+    MAX_ATTEMPTS,
+    NotifierConfig,
+    build_message,
+    decide,
+    is_valid_recipient,
+    load_config,
+    process_pending_notifications,
+    results_url,
+    start_notifier,
+)
+
+NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+SHARE_KEY = "abcDEF123_-abcDEF123_-abcDEF1234"
+
+CONFIG = NotifierConfig(
+    smtp_host="smtp.example.org",
+    smtp_port=587,
+    smtp_security="starttls",
+    smtp_username=None,
+    smtp_password=None,
+    email_from="Aletheia <noreply@example.org>",
+    app_base_url="https://app.example.org",
+)
+
+
+# --------------------------------------------------------------------------
+# In-memory Firestore fake
+# --------------------------------------------------------------------------
+
+
+def _apply(doc: dict, fields: dict) -> None:
+    for key, value in fields.items():
+        if value is firestore.DELETE_FIELD:
+            doc.pop(key, None)
+        elif value is firestore.SERVER_TIMESTAMP:
+            doc[key] = NOW
+        else:
+            doc[key] = value
+
+
+class FakeSnapshot:
+    def __init__(self, doc_id, data):
+        self.id = doc_id
+        self._data = None if data is None else dict(data)
+        self.exists = data is not None
+
+    def to_dict(self):
+        return None if self._data is None else dict(self._data)
+
+
+class FakeDocRef:
+    def __init__(self, store, doc_id):
+        self._store = store
+        self.id = doc_id
+
+    def get(self, transaction=None):
+        return FakeSnapshot(self.id, self._store.get(self.id))
+
+    def update(self, fields):
+        _apply(self._store[self.id], fields)
+
+
+class FakeQuery:
+    def __init__(self, store, field=None, value=None):
+        self._store, self._field, self._value = store, field, value
+
+    def where(self, filter=None):  # noqa: A002 - mirrors the Firestore API
+        # FieldFilter keeps its arguments as field_path / op_string / value.
+        assert filter.op_string == "=="
+        return FakeQuery(self._store, filter.field_path, filter.value)
+
+    def limit(self, _n):
+        return self
+
+    def stream(self):
+        return [
+            FakeSnapshot(doc_id, data)
+            for doc_id, data in list(self._store.items())
+            if data.get(self._field) == self._value
+        ]
+
+    def document(self, doc_id):
+        return FakeDocRef(self._store, doc_id)
+
+
+class FakeTransaction:
+    def update(self, ref, fields):
+        ref.update(fields)
+
+
+class FakeDb:
+    def __init__(self, jobs):
+        self.jobs = jobs
+
+    def collection(self, name):
+        assert name == "jobs"
+        return FakeQuery(self.jobs)
+
+    def transaction(self):
+        return FakeTransaction()
+
+
+def make_job(**overrides):
+    job = {
+        "status": "complete",
+        "userId": "guest-1",
+        "shareToken": SHARE_KEY,
+        "createdAt": NOW - timedelta(minutes=10),
+        "notifyEmail": "person@example.com",
+        "notifyState": "pending",
+        "notifyRequestedAt": NOW - timedelta(minutes=5),
+    }
+    job.update(overrides)
+    return job
+
+
+class Outbox:
+    """Stands in for send_email and records what would have gone out."""
+
+    def __init__(self, fail_times=0):
+        self.messages = []
+        self.fail_times = fail_times
+        self.calls = 0
+
+    def __call__(self, config, message):
+        self.calls += 1
+        if self.calls <= self.fail_times:
+            raise ConnectionError("smtp down")
+        self.messages.append(message)
+
+
+# --------------------------------------------------------------------------
+# Configuration
+# --------------------------------------------------------------------------
+
+
+class TestLoadConfig:
+    def test_off_when_nothing_is_set(self):
+        assert load_config({}) is None
+
+    def test_complete_configuration(self):
+        config = load_config(
+            {
+                "SMTP_HOST": "smtp.example.org",
+                "EMAIL_FROM": "Aletheia <noreply@example.org>",
+                "APP_BASE_URL": "https://app.example.org/",
+                "SMTP_USERNAME": "user",
+                "SMTP_PASSWORD": "secret",
+            }
+        )
+        assert config.smtp_port == 587
+        assert config.smtp_security == "starttls"
+        # Trailing slash is dropped so links never contain "//job".
+        assert config.app_base_url == "https://app.example.org"
+        assert config.smtp_username == "user"
+
+    def test_ssl_defaults_to_port_465(self):
+        config = load_config(
+            {
+                "SMTP_HOST": "smtp.example.org",
+                "EMAIL_FROM": "a@example.org",
+                "APP_BASE_URL": "https://app.example.org",
+                "SMTP_SECURITY": "ssl",
+            }
+        )
+        assert config.smtp_port == 465
+
+    def test_partial_configuration_is_an_error(self):
+        with pytest.raises(ValueError, match="APP_BASE_URL"):
+            load_config({"SMTP_HOST": "smtp.example.org", "EMAIL_FROM": "a@example.org"})
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"APP_BASE_URL": "app.example.org"},
+            {"SMTP_SECURITY": "plain"},
+            {"SMTP_PORT": "smtp"},
+            {"EMAIL_FROM": "a@example.org\nBcc: x@example.org"},
+        ],
+    )
+    def test_invalid_values_are_rejected(self, override):
+        env = {
+            "SMTP_HOST": "smtp.example.org",
+            "EMAIL_FROM": "a@example.org",
+            "APP_BASE_URL": "https://app.example.org",
+        }
+        env.update(override)
+        with pytest.raises(ValueError):
+            load_config(env)
+
+    def test_start_notifier_stays_off_without_configuration(self):
+        assert start_notifier(FakeDb({}), environ={}) is None
+
+    def test_start_notifier_survives_a_broken_configuration(self):
+        # A typo must not stop the worker from processing jobs.
+        assert start_notifier(FakeDb({}), environ={"SMTP_HOST": "smtp.example.org"}) is None
+
+
+# --------------------------------------------------------------------------
+# Message
+# --------------------------------------------------------------------------
+
+
+class TestMessage:
+    @pytest.mark.parametrize(
+        "address",
+        ["person@example.com", "first.last+tag@sub.example.co.uk"],
+    )
+    def test_accepts_plain_addresses(self, address):
+        assert is_valid_recipient(address)
+
+    @pytest.mark.parametrize(
+        "address",
+        [
+            None,
+            "",
+            "no-at-sign",
+            "a@b",
+            "Name <a@example.com>",
+            "a@example.com, b@example.com",
+            "a@example.com\nBcc: b@example.com",
+            "a b@example.com",
+            "x" * 250 + "@example.com",
+        ],
+    )
+    def test_rejects_anything_else(self, address):
+        assert not is_valid_recipient(address)
+
+    def test_link_contains_job_and_share_key(self):
+        url = results_url(CONFIG, "job-123", make_job())
+        assert url == f"https://app.example.org/job/job-123?key={SHARE_KEY}"
+
+    @pytest.mark.parametrize("token", [None, "", "short", "has space in it 1234567890", 12345])
+    def test_no_link_without_a_usable_share_key(self, token):
+        assert results_url(CONFIG, "job-123", make_job(shareToken=token)) is None
+
+    def test_no_link_for_a_malformed_job_id(self):
+        assert results_url(CONFIG, "job/../x", make_job()) is None
+
+    def test_complete_message(self):
+        message = build_message(CONFIG, "job-123", make_job(), "person@example.com")
+        assert message["To"] == "person@example.com"
+        assert message["From"] == "Aletheia <noreply@example.org>"
+        assert message["Subject"] == "Your Aletheia analysis is ready"
+        body = message.get_body(preferencelist=("plain",)).get_content()
+        assert f"https://app.example.org/job/job-123?key={SHARE_KEY}" in body
+        # createdAt is 2026-12-19, so the link is good for seven more days.
+        assert "December 26, 2026" in body
+        html = message.get_body(preferencelist=("html",)).get_content()
+        assert f'href="https://app.example.org/job/job-123?key={SHARE_KEY}"' in html
+
+    def test_error_message(self):
+        message = build_message(CONFIG, "job-123", make_job(status="error"), "person@example.com")
+        assert message["Subject"] == "Your Aletheia analysis could not be completed"
+
+    def test_nothing_the_uploader_typed_reaches_the_message(self):
+        job = make_job(
+            status="error",
+            fileName="BUY-CHEAP-PILLS.csv",
+            error="visit http://spam.example now",
+            outliers=[{"data": {"col": "http://spam.example"}}],
+        )
+        text = build_message(CONFIG, "job-123", job, "person@example.com").as_string()
+        assert "BUY-CHEAP-PILLS" not in text
+        assert "spam.example" not in text
+
+
+# --------------------------------------------------------------------------
+# Decision rules
+# --------------------------------------------------------------------------
+
+
+class TestDecide:
+    def test_finished_job_is_claimed(self):
+        action, updates = decide(make_job(), NOW)
+        assert action == "send"
+        assert updates == {"notifyState": "sending", "notifyClaimedAt": NOW, "notifyAttempts": 1}
+
+    def test_failed_job_also_notifies(self):
+        assert decide(make_job(status="error"), NOW)[0] == "send"
+
+    @pytest.mark.parametrize("status", ["queued", "processing", "training", "scoring"])
+    def test_running_job_waits(self, status):
+        assert decide(make_job(status=status), NOW) == ("wait", None)
+
+    def test_canceled_job_is_closed_without_sending(self):
+        action, updates = decide(make_job(status="canceled"), NOW)
+        assert action == "close"
+        assert updates["notifyState"] == "skipped"
+        assert updates["notifyEmail"] is firestore.DELETE_FIELD
+
+    def test_job_that_never_finishes_expires(self):
+        job = make_job(status="processing", notifyRequestedAt=NOW - timedelta(hours=25))
+        action, updates = decide(job, NOW)
+        assert action == "close"
+        assert updates["notifyState"] == "expired"
+        assert updates["notifyEmail"] is firestore.DELETE_FIELD
+
+    @pytest.mark.parametrize("state", ["sent", "failed", "skipped", "expired", None])
+    def test_resolved_requests_are_left_alone(self, state):
+        assert decide(make_job(notifyState=state), NOW) == ("none", None)
+
+    def test_fresh_claim_by_another_worker_is_respected(self):
+        job = make_job(notifyState="sending", notifyClaimedAt=NOW - timedelta(minutes=1), notifyAttempts=1)
+        assert decide(job, NOW) == ("none", None)
+
+    def test_abandoned_claim_is_taken_over(self):
+        job = make_job(notifyState="sending", notifyClaimedAt=NOW - timedelta(minutes=30), notifyAttempts=1)
+        action, updates = decide(job, NOW)
+        assert action == "send"
+        assert updates["notifyAttempts"] == 2
+
+    def test_retry_waits_for_the_backoff(self):
+        job = make_job(notifyAttempts=1, notifyClaimedAt=NOW - timedelta(seconds=30))
+        assert decide(job, NOW) == ("wait", None)
+        job = make_job(notifyAttempts=1, notifyClaimedAt=NOW - timedelta(minutes=3))
+        assert decide(job, NOW)[0] == "send"
+
+    def test_gives_up_after_max_attempts(self):
+        job = make_job(notifyAttempts=MAX_ATTEMPTS, notifyClaimedAt=NOW - timedelta(hours=1))
+        action, updates = decide(job, NOW)
+        assert action == "close"
+        assert updates["notifyState"] == "failed"
+
+    def test_bad_address_is_closed_not_sent(self):
+        action, updates = decide(make_job(notifyEmail="a@example.com\nBcc: b@example.com"), NOW)
+        assert action == "close"
+        assert updates["notifyState"] == "failed"
+
+
+# --------------------------------------------------------------------------
+# End to end against the fake Firestore
+# --------------------------------------------------------------------------
+
+
+class TestProcessPendingNotifications:
+    def test_sends_once_and_forgets_the_address(self):
+        db = FakeDb({"job-1": make_job()})
+        outbox = Outbox()
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert counts["sent"] == 1
+        assert len(outbox.messages) == 1
+        assert outbox.messages[0]["To"] == "person@example.com"
+        job = db.jobs["job-1"]
+        assert job["notifyState"] == "sent"
+        assert "notifyEmail" not in job
+        # Fields the notifier does not own are untouched.
+        assert job["status"] == "complete"
+        assert job["userId"] == "guest-1"
+        assert job["shareToken"] == SHARE_KEY
+
+        # A second pass finds nothing to do.
+        again = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+        assert again["sent"] == 0
+        assert len(outbox.messages) == 1
+
+    def test_running_jobs_are_left_pending(self):
+        db = FakeDb({"job-1": make_job(status="processing")})
+        outbox = Outbox()
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert counts["waiting"] == 1
+        assert outbox.messages == []
+        assert db.jobs["job-1"]["notifyState"] == "pending"
+        assert db.jobs["job-1"]["notifyEmail"] == "person@example.com"
+
+    def test_jobs_without_a_request_are_ignored(self):
+        job = make_job()
+        del job["notifyState"], job["notifyEmail"]
+        db = FakeDb({"job-1": job})
+        outbox = Outbox()
+
+        process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert outbox.messages == []
+
+    def test_canceled_job_is_closed_and_address_removed(self):
+        db = FakeDb({"job-1": make_job(status="canceled")})
+        outbox = Outbox()
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert counts["closed"] == 1
+        assert outbox.messages == []
+        assert db.jobs["job-1"]["notifyState"] == "skipped"
+        assert "notifyEmail" not in db.jobs["job-1"]
+
+    def test_smtp_failure_is_retried_then_delivered(self):
+        db = FakeDb({"job-1": make_job()})
+        outbox = Outbox(fail_times=1)
+
+        first = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+        assert first["retry"] == 1
+        assert db.jobs["job-1"]["notifyState"] == "pending"
+        assert db.jobs["job-1"]["notifyEmail"] == "person@example.com"
+
+        # Too soon: the backoff holds the retry.
+        soon = process_pending_notifications(db, CONFIG, send=outbox, now=NOW + timedelta(seconds=30))
+        assert soon["waiting"] == 1
+        assert outbox.calls == 1
+
+        later = process_pending_notifications(db, CONFIG, send=outbox, now=NOW + timedelta(minutes=5))
+        assert later["sent"] == 1
+        assert db.jobs["job-1"]["notifyState"] == "sent"
+        assert "notifyEmail" not in db.jobs["job-1"]
+
+    def test_gives_up_after_repeated_failures(self):
+        db = FakeDb({"job-1": make_job()})
+        outbox = Outbox(fail_times=99)
+
+        moment = NOW
+        for _ in range(MAX_ATTEMPTS + 2):
+            process_pending_notifications(db, CONFIG, send=outbox, now=moment)
+            moment += timedelta(minutes=30)
+
+        assert outbox.calls == MAX_ATTEMPTS
+        job = db.jobs["job-1"]
+        assert job["notifyState"] == "failed"
+        assert job["notifyError"] == "ConnectionError"
+        assert "notifyEmail" not in job
+
+    def test_job_without_share_key_fails_without_sending(self):
+        db = FakeDb({"job-1": make_job(shareToken=None)})
+        outbox = Outbox()
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert counts["failed"] == 1
+        assert outbox.calls == 0
+        assert db.jobs["job-1"]["notifyState"] == "failed"
+        assert "notifyEmail" not in db.jobs["job-1"]
+
+    def test_one_bad_job_does_not_block_the_rest(self, monkeypatch):
+        db = FakeDb({"bad": make_job(), "good": make_job(notifyEmail="other@example.com")})
+        outbox = Outbox()
+        real_claim = notifications._claim
+
+        def flaky_claim(transaction, job_ref, now):
+            if job_ref.id == "bad":
+                raise RuntimeError("firestore unavailable")
+            return real_claim(transaction, job_ref, now)
+
+        monkeypatch.setattr(notifications, "_claim", flaky_claim)
+
+        counts = process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert counts["sent"] == 1
+        assert [m["To"] for m in outbox.messages] == ["other@example.com"]
+        assert db.jobs["bad"]["notifyState"] == "pending"
+
+    def test_two_workers_do_not_both_send(self):
+        # Worker A has claimed the job; worker B's pass must skip it.
+        db = FakeDb(
+            {
+                "job-1": make_job(
+                    notifyState="sending", notifyClaimedAt=NOW - timedelta(seconds=5), notifyAttempts=1
+                )
+            }
+        )
+        outbox = Outbox()
+
+        process_pending_notifications(db, CONFIG, send=outbox, now=NOW)
+
+        assert outbox.calls == 0
+
+
+class TestSendEmail:
+    def test_starttls_login_and_send(self, monkeypatch):
+        events = []
+
+        class FakeSMTP:
+            def __init__(self, host, port, timeout=None):
+                events.append(("connect", host, port))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                events.append(("quit",))
+
+            def starttls(self, context=None):
+                events.append(("starttls",))
+
+            def login(self, user, password):
+                events.append(("login", user))
+
+            def send_message(self, message):
+                events.append(("send", message["To"]))
+
+        monkeypatch.setattr(notifications.smtplib, "SMTP", FakeSMTP)
+        config = NotifierConfig(
+            smtp_host="smtp.example.org",
+            smtp_port=587,
+            smtp_security="starttls",
+            smtp_username="user",
+            smtp_password="secret",
+            email_from="a@example.org",
+            app_base_url="https://app.example.org",
+        )
+        message = build_message(config, "job-1", make_job(), "person@example.com")
+
+        notifications.send_email(config, message)
+
+        assert events == [
+            ("connect", "smtp.example.org", 587),
+            ("starttls",),
+            ("login", "user"),
+            ("send", "person@example.com"),
+            ("quit",),
+        ]

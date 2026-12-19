@@ -24,6 +24,11 @@ Required Environment Variables:
 Optional Environment Variables (Vertex AI mode only):
     - VERTEX_STAGING_BUCKET: GCS bucket for Vertex AI staging (default: gs://autoencoders-census-staging)
     - VERTEX_SERVICE_ACCOUNT: Service account for Vertex AI jobs (default: Compute Engine default)
+
+Optional Environment Variables (email notifications, see notifications.py):
+    - SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD
+    - EMAIL_FROM: From header of the "your analysis is ready" message
+    - APP_BASE_URL: public URL of the web app, used to build the results link
 """
 
 import argparse
@@ -50,6 +55,7 @@ from model.presets import (
     normalize_model_type,
     normalize_preset_name,
 )
+from notifications import start_notifier
 
 load_dotenv()
 
@@ -1527,6 +1533,9 @@ def process_upload_local(
                     row_dict['reconstruction_error'] = score
                     outliers_data.append({
                         'data': row_dict,
+                        # 1-based position in the uploaded file (header
+                        # excluded), so the results page can say "Row N".
+                        'row': int(pos) + 1,
                         'reconstruction_error': score,
                         'contributions': [
                             {'column': col, 'percentage': float(pct)}
@@ -1742,6 +1751,8 @@ def process_upload_local(
                 row_dict = row.to_dict()
                 outlier_record = {
                     'data': row_dict,
+                    # 1-based position in the uploaded file (header excluded).
+                    'row': int(idx) + 1,
                     'reconstruction_error': _safe_float(row_dict.get('reconstruction_error', 0)),
                     'contributions': [
                         {'column': col, 'percentage': float(pct)}
@@ -2373,6 +2384,12 @@ if __name__ == "__main__":
 
     # Fail fast if required env vars are missing
     validate_environment()
+
+    # "Email me when it's ready": a background thread watches Firestore for
+    # finished jobs with a pending notification request. It is a no-op
+    # unless SMTP is configured (see notifications.py), and it covers both
+    # modes because in vertex mode this process never sees a job finish.
+    start_notifier(db)
 
     subscriber = pubsub_v1.SubscriberClient()
     subscription_path = subscriber.subscription_path(PROJECT_ID, SUBSCRIPTION_ID)

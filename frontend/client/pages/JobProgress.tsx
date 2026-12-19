@@ -1,85 +1,45 @@
-import { useParams } from 'react-router-dom';
-import { useJobPolling } from '@/hooks/useJobPolling';
-import { useJobCancellation } from '@/hooks/useJobCancellation';
-import { resolveJobError } from '@/utils/jobErrors';
+/**
+ * One analysis: progress while it runs, results when it is done.
+ *
+ * The page can be reached three ways, and the server decides which applies:
+ *   - by the browser that uploaded the file (no account needed),
+ *   - by the signed-in account that owns it,
+ *   - by anyone holding the page address with its `?key=` share key.
+ * The first two are "owner" access and can cancel, delete and ask for an
+ * email. The third is read-only.
+ */
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-
-import { StageIndicator } from '@/components/progress/StageIndicator';
-import { DualProgressBar } from '@/components/progress/DualProgressBar';
-import { JobMetadata } from '@/components/progress/JobMetadata';
-import { OutlierTable } from '@/components/results/OutlierTable';
-import { DeleteJobDialog } from '@/components/results/DeleteJobDialog';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
+import { useEffect, type ReactNode } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Download } from "lucide-react";
+import { useJobPolling } from "@/hooks/useJobPolling";
+import { useJobCancellation } from "@/hooks/useJobCancellation";
+import { useCurrentUser } from "@/hooks/useCurrentUser";
+import { resolveJobError } from "@/utils/jobErrors";
+import { ApiError, exportUrl, fetchConfig, type PublicJob } from "@/utils/api";
+import { formatCount, formatDay, formatFileSize, methodLabel, parseDate } from "@/utils/format";
+import { useSignInHref } from "@/components/layout/SiteLayout";
+import { StageIndicator } from "@/components/progress/StageIndicator";
+import { DualProgressBar } from "@/components/progress/DualProgressBar";
+import { JobMetadata } from "@/components/progress/JobMetadata";
+import { OutlierTable } from "@/components/results/OutlierTable";
+import { DeleteJobDialog } from "@/components/results/DeleteJobDialog";
+import { ShareLink } from "@/components/results/ShareLink";
+import { EmailNotifyBox } from "@/components/results/EmailNotifyBox";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 
-/**
- * Firestore Timestamp shapes that show up on the client.
- *
- * Firestore serializes Timestamp values differently depending on which SDK /
- * transport produced them:
- *   - Admin SDK REST:   { _seconds, _nanoseconds }
- *   - Client SDK JSON:  { seconds, nanoseconds }
- *   - toJSON() output:  { toDate?: () => Date } on Timestamp instances
- * Plus the usual primitives we might synthesize in tests/UI:
- *   - Date, ISO string, epoch ms number
- */
-type FirestoreTimestampLike =
-  | Date
-  | string
-  | number
-  | { _seconds: number; _nanoseconds?: number }
-  | { seconds: number; nanoseconds?: number }
-  | { toDate: () => Date }
-  | null
-  | undefined;
-
-/**
- * Normalize whatever the job-status endpoint gave us for `createdAt` into a
- * JS Date, or null if it's unparseable. Used for 7-day retention checks.
- */
-function toDate(value: FirestoreTimestampLike): Date | null {
-  if (value == null) return null;
-  if (value instanceof Date) {
-    return Number.isNaN(value.getTime()) ? null : value;
-  }
-  if (typeof value === 'number' || typeof value === 'string') {
-    const d = new Date(value);
-    return Number.isNaN(d.getTime()) ? null : d;
-  }
-  if (typeof value === 'object') {
-    // Firestore Timestamp instance (client SDK) exposes .toDate()
-    if (typeof (value as { toDate?: unknown }).toDate === 'function') {
-      try {
-        const d = (value as { toDate: () => Date }).toDate();
-        return d instanceof Date && !Number.isNaN(d.getTime()) ? d : null;
-      } catch {
-        return null;
-      }
-    }
-    // Serialized forms: {_seconds, _nanoseconds} (admin SDK) or
-    // {seconds, nanoseconds} (client SDK / JSON).
-    const seconds =
-      (value as { _seconds?: number })._seconds ??
-      (value as { seconds?: number }).seconds;
-    if (typeof seconds === 'number') {
-      const nanoseconds =
-        (value as { _nanoseconds?: number })._nanoseconds ??
-        (value as { nanoseconds?: number }).nanoseconds ??
-        0;
-      return new Date(seconds * 1000 + Math.floor(nanoseconds / 1e6));
-    }
-  }
-  return null;
-}
-
-/**
- * Helper to check if job files expired (7-day retention).
- *
- * Returns false if the timestamp cannot be parsed - we prefer to keep the
- * cleanup UI visible rather than lock a user out based on corrupt data.
- */
 /**
  * Derive an approximate overall progress percentage from the job status,
  * since the worker doesn't write stageProgress/overallProgress fields.
@@ -87,215 +47,335 @@ function toDate(value: FirestoreTimestampLike): Date | null {
  */
 function deriveOverallProgress(status: string): number {
   switch (status) {
-    case 'queued': return 5;
-    case 'processing': return 20;
-    case 'training': return 50;
-    case 'scoring': return 80;
-    case 'complete': return 100;
-    case 'error': case 'canceled': return 100;
-    default: return 0;
+    case "queued":
+      return 5;
+    case "processing":
+      return 20;
+    case "training":
+      return 50;
+    case "scoring":
+      return 80;
+    case "complete":
+    case "error":
+    case "canceled":
+      return 100;
+    default:
+      return 0;
   }
 }
 
-function isJobExpired(createdAt: FirestoreTimestampLike): boolean {
-  const created = toDate(createdAt);
+/** True once the 7-day file retention has passed. */
+function isJobExpired(createdAt: string | null): boolean {
+  const created = parseDate(createdAt);
   if (!created) return false;
-  const expirationDate = new Date(created);
-  expirationDate.setDate(expirationDate.getDate() + 7);
-  return new Date() > expirationDate;
+  return Date.now() > created.getTime() + 7 * 24 * 60 * 60 * 1000;
 }
 
-/**
- * Dedicated progress page at /job/:id route.
- *
- * Features:
- * - Displays job progress with all components from 03-03A
- * - Shows elapsed time, estimated remaining time, file info
- * - Cancel button with confirmation dialog (FE-07)
- * - Polling stops on terminal states (complete/error/canceled)
- * - Terminal state messages displayed
- *
- * Per user decision: Dedicated page (not modal), shows additional info,
- * cancel button with confirmation.
- */
-export default function JobProgress() {
-  const { id } = useParams();
-  const { data: job, isLoading, error } = useJobPolling(id || null);
-  const { mutate: cancelJob } = useJobCancellation();
+function Shell({ children }: { children: ReactNode }) {
+  return <div className="mx-auto max-w-3xl space-y-5 px-4 py-10">{children}</div>;
+}
 
-  if (isLoading) return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
-  if (error) return <div className="min-h-screen flex items-center justify-center">Error loading job status</div>;
-  if (!job) return <div className="min-h-screen flex items-center justify-center">Job not found</div>;
+/** Shown when the server will not show this job to this visitor. */
+function NotAvailable() {
+  const { user } = useCurrentUser();
+  const signInHref = useSignInHref();
+  return (
+    <Shell>
+      <div className="rounded-2xl border border-slate-200 bg-white p-6">
+        <h1 className="text-xl font-semibold text-slate-900">This analysis isn&apos;t available here</h1>
+        <p className="mt-2 text-sm leading-relaxed text-slate-600">
+          Analyses run without an account can be opened from the browser that started them, or
+          from their share link, for 7 days. After that they are no longer available.
+          {!user && " If you saved this one to an account, sign in to open it."}
+        </p>
+        <div className="mt-4 flex flex-wrap gap-3">
+          {!user && (
+            <Button asChild>
+              <Link to={signInHref}>Sign in</Link>
+            </Button>
+          )}
+          <Button asChild variant="outline">
+            <Link to="/">Analyze a file</Link>
+          </Button>
+        </div>
+      </div>
+    </Shell>
+  );
+}
 
-  const handleCancel = () => {
-    cancelJob(id!);
-  };
-
-  const isActive = job.status !== 'complete' && job.status !== 'error' && job.status !== 'canceled';
+function ColumnSummary({ stats }: { stats: PublicJob["stats"] }) {
+  const kept: Array<{ name: string }> = Array.isArray(stats?.kept_columns) ? stats.kept_columns : [];
+  const ignored: Array<{ name: string; unique_values?: number }> = Array.isArray(stats?.ignored_columns)
+    ? stats.ignored_columns
+    : [];
+  if (typeof stats?.total_rows !== "number" && kept.length === 0 && ignored.length === 0) return null;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4">
-      <div className="max-w-3xl mx-auto">
-        <Card>
-          <CardHeader>
-            <CardTitle>Job Progress</CardTitle>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            <StageIndicator currentStage={job.status} />
-
-            <DualProgressBar
-              stageProgress={job.stageProgress || deriveOverallProgress(job.status)}
-              overallProgress={job.overallProgress || deriveOverallProgress(job.status)}
-              stageName={job.status.charAt(0).toUpperCase() + job.status.slice(1)}
-            />
-
-            <JobMetadata
-              // Firestore timestamps can arrive as {_seconds,_nanoseconds}
-              // objects; toDate handles that and falls back to "now" so the
-              // elapsed-time display doesn't render "Invalid Date".
-              startTime={toDate(job.createdAt) ?? new Date()}
-              estimatedDuration={
-                job.modelType === 'chow_liu' ? 10 * 1000 : 15 * 60 * 1000
-              }
-              fileName={job.fileName || 'Unknown'}
-              fileSize={job.fileSize || 0}
-            />
-
-            {/* Surface the detection method (Chow-Liu vs Autoencoder) and,
-                for neural autoencoder jobs, the chosen / resolved preset. */}
-            <div className="text-xs text-gray-600 space-y-1">
-              <div>
-                <span className="font-semibold">Detection method:</span>{' '}
-                <span>
-                  {job.modelType === 'chow_liu'
-                    ? 'Chow-Liu Tree (closed-form)'
-                    : 'Autoencoder (Neural)'}
-                </span>
-              </div>
-              {job.modelType !== 'chow_liu' &&
-                (job.modelPreset || job.modelPresetRequested) && (
-                  <div>
-                    <span className="font-semibold">Model preset:</span>{' '}
-                    <span className="font-mono">
-                      {job.modelPreset || job.modelPresetRequested}
-                    </span>
-                    {job.modelPreset &&
-                      job.modelPresetRequested &&
-                      job.modelPresetRequested !== job.modelPreset && (
-                        <span className="ml-1 text-gray-500">
-                          ({job.modelPresetRequested})
-                        </span>
-                      )}
-                  </div>
+    <div className="rounded-lg border border-slate-200 bg-white p-4">
+      <dl className="grid grid-cols-3 gap-4 text-sm">
+        <div>
+          <dt className="text-xs text-slate-500">Rows</dt>
+          <dd className="text-lg font-semibold tabular-nums text-slate-900">{formatCount(stats?.total_rows) || "—"}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Columns analyzed</dt>
+          <dd className="text-lg font-semibold tabular-nums text-slate-900">{kept.length}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-slate-500">Columns set aside</dt>
+          <dd className="text-lg font-semibold tabular-nums text-slate-900">{ignored.length}</dd>
+        </div>
+      </dl>
+      {ignored.length > 0 && (
+        <details className="mt-3 text-xs text-slate-600">
+          <summary className="cursor-pointer select-none text-blue-700 hover:underline">
+            Which columns were set aside, and why
+          </summary>
+          <p className="mt-2">
+            Only columns with 2 to 9 distinct values are analyzed. These had a single value or too
+            many (IDs, free text, timestamps, continuous measures):
+          </p>
+          <ul className="mt-2 flex flex-wrap gap-1.5">
+            {ignored.map((column) => (
+              <li key={column.name} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono">
+                {column.name}
+                {typeof column.unique_values === "number" && (
+                  <span className="text-slate-400"> ({column.unique_values})</span>
                 )}
-            </div>
-
-            {isActive && (
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button variant="destructive">Cancel Job</Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Cancel Job?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This will stop the job and you won't receive results. This action cannot be undone.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Keep Running</AlertDialogCancel>
-                    <AlertDialogAction onClick={handleCancel}>Cancel Job</AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
-            )}
-
-            {job.status === 'complete' && (
-              <>
-                <div className="p-4 bg-green-50 border border-green-200 rounded-md">
-                  <p className="text-green-800 font-semibold">Job completed successfully!</p>
-                  <p className="text-green-700 text-sm mt-1">View results below.</p>
-                </div>
-
-                {/* File expiration and download section */}
-                <div className="flex items-center gap-3">
-                  {/* Expired job message */}
-                  {(isJobExpired(job.createdAt) || job.filesExpired) && (
-                    <div className="flex-1 p-3 border rounded-lg bg-yellow-50 border-yellow-200">
-                      <p className="text-sm text-yellow-800">
-                        Files expired - data deleted after 7-day retention period
-                      </p>
-                    </div>
-                  )}
-
-                  {/* Download button - hidden if expired */}
-                  {!isJobExpired(job.createdAt) && !job.filesExpired && (
-                    <Button onClick={() => window.location.href = `${API_BASE}/api/jobs/${id}/export`}>
-                      Download Results CSV
-                    </Button>
-                  )}
-
-                  {/* Manual delete - show unless already marked expired.
-                       Don't gate on isJobExpired: if lifecycle deletion is
-                       delayed/misconfigured, users need the cleanup path. */}
-                  {!job.filesExpired && (
-                    <DeleteJobDialog jobId={id!} />
-                  )}
-                </div>
-              </>
-            )}
-
-            {job.status === 'error' && (() => {
-              // TASKS.md 2.3: surface the structured error code + heading
-              // written by worker.mark_job_error. resolveJobError falls
-              // back to a generic heading when the worker did not write a
-              // code (old jobs, legacy error path).
-              const { heading, message } = resolveJobError(job);
-              return (
-                <div className="p-4 bg-red-50 border border-red-200 rounded-md">
-                  <p className="text-red-800 font-semibold">{heading}</p>
-                  <p className="text-red-700 text-sm mt-1">{message}</p>
-                  {job.errorCode && (
-                    <p className="text-red-500 text-xs mt-2 font-mono">
-                      Error code: {job.errorCode}
-                    </p>
-                  )}
-                  {!job.filesExpired && (
-                    <div className="mt-3">
-                      <DeleteJobDialog jobId={id!} />
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-
-            {job.status === 'canceled' && (
-              <div className="p-4 bg-gray-50 border border-gray-200 rounded-md">
-                <p className="text-gray-800 font-semibold">Job was canceled</p>
-                {!job.filesExpired && (
-                  <div className="mt-3">
-                    <DeleteJobDialog jobId={id!} />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {job.status === 'complete' && job.outliers && job.outliers.length > 0 && (
-              <div className="mt-6">
-                <OutlierTable outliers={job.outliers} modelType={job.modelType} />
-              </div>
-            )}
-
-            {job.status === 'complete' && (!job.outliers || job.outliers.length === 0) && (
-              <div className="mt-6 p-4 border rounded-lg bg-muted">
-                <p className="text-sm text-muted-foreground">
-                  No outliers detected in this dataset.
-                </p>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
+  );
+}
+
+export default function JobProgress() {
+  const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const keyFromUrl = searchParams.get("key");
+  const { data: job, isLoading, error, refetch } = useJobPolling(id || null, keyFromUrl);
+  const { mutate: cancelJob } = useJobCancellation();
+  const { user } = useCurrentUser();
+  const signInHref = useSignInHref();
+  const { data: config } = useQuery({ queryKey: ["config"], queryFn: fetchConfig, staleTime: Infinity });
+
+  const isOwner = job?.access === "owner";
+  const isGuestOwner = isOwner && job?.ownerKind === "guest";
+  const shareKey = job?.shareKey;
+
+  // Without an account, the address bar is the only handle on this page.
+  // Put the share key in it so a bookmark, or the address pasted into
+  // another browser, keeps working until the analysis expires.
+  // replaceState (rather than router navigation) leaves the polling query
+  // untouched, so nothing reloads.
+  useEffect(() => {
+    if (!isGuestOwner || !shareKey || keyFromUrl || !id) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("key", shareKey);
+    window.history.replaceState(window.history.state, "", url.toString());
+  }, [isGuestOwner, shareKey, keyFromUrl, id]);
+
+  if (isLoading) {
+    return (
+      <Shell>
+        <div className="flex justify-center py-16" role="status" aria-label="Loading">
+          <div className="h-10 w-10 animate-spin rounded-full border-4 border-blue-600 border-t-transparent" />
+        </div>
+      </Shell>
+    );
+  }
+  if (error instanceof ApiError && (error.status === 404 || error.status === 400)) {
+    return <NotAvailable />;
+  }
+  if (error || !job || !id) {
+    return (
+      <Shell>
+        <div className="rounded-2xl border border-slate-200 bg-white p-6">
+          <h1 className="text-xl font-semibold text-slate-900">Couldn&apos;t load this analysis</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            {error instanceof ApiError && error.status === 429
+              ? "This page was refreshed too many times in a minute. It will work again shortly."
+              : "The server did not answer. Check your connection and try again."}
+          </p>
+          <Button className="mt-4" onClick={() => refetch()}>
+            Try again
+          </Button>
+        </div>
+      </Shell>
+    );
+  }
+
+  const isActive = job.status !== "complete" && job.status !== "error" && job.status !== "canceled";
+  const filesGone = isJobExpired(job.createdAt) || job.filesExpired === true;
+  const expiresOn = formatDay(job.expiresAt);
+  // The share key stops working 7 days after the upload, for every job.
+  const shareUrl =
+    shareKey && !isJobExpired(job.createdAt)
+      ? `${window.location.origin}/job/${id}?key=${encodeURIComponent(shareKey)}`
+      : null;
+  const fileLabel = job.fileName || "Your upload";
+  const outliers = job.outliers ?? [];
+
+  return (
+    <Shell>
+      <header>
+        <p className="text-sm text-slate-500">
+          <Link to="/" className="text-blue-700 hover:underline">
+            Home
+          </Link>{" "}
+          / Analysis
+        </p>
+        <h1 className="mt-1 break-words text-2xl font-bold tracking-tight text-slate-900">{fileLabel}</h1>
+        <p className="mt-1 text-sm text-slate-600">
+          {methodLabel(job.modelType)}
+          {job.modelType !== "chow_liu" && (job.modelPreset || job.modelPresetRequested) && (
+            <> ({job.modelPreset || job.modelPresetRequested} preset)</>
+          )}
+          {job.fileSize ? ` · ${formatFileSize(job.fileSize)}` : ""}
+        </p>
+      </header>
+
+      {job.access === "link" && (
+        <p className="rounded-lg border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700">
+          You&apos;re viewing a shared analysis. {expiresOn && `This link works until ${expiresOn}.`}
+        </p>
+      )}
+
+      {isGuestOwner && !user && (
+        <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-slate-800">
+          Saved in this browser{expiresOn && ` until ${expiresOn}`}.{" "}
+          <Link to={signInHref} className="font-medium text-blue-700 hover:underline">
+            Sign in or create an account
+          </Link>{" "}
+          to keep it and open it on other devices.
+        </p>
+      )}
+
+      {isActive && (
+        <section className="space-y-5 rounded-2xl border border-slate-200 bg-white p-5" aria-label="Progress">
+          <StageIndicator currentStage={job.status} />
+          <DualProgressBar
+            stageProgress={job.stageProgress || deriveOverallProgress(job.status)}
+            overallProgress={job.overallProgress || deriveOverallProgress(job.status)}
+            stageName={job.status.charAt(0).toUpperCase() + job.status.slice(1)}
+          />
+          <JobMetadata
+            startTime={parseDate(job.createdAt) ?? new Date()}
+            estimatedDuration={job.modelType === "chow_liu" ? 10 * 1000 : 15 * 60 * 1000}
+            fileName={fileLabel}
+            fileSize={job.fileSize || 0}
+          />
+          {isOwner && (
+            <AlertDialog>
+              <AlertDialogTrigger asChild>
+                <Button variant="outline" size="sm">
+                  Cancel this analysis
+                </Button>
+              </AlertDialogTrigger>
+              <AlertDialogContent>
+                <AlertDialogHeader>
+                  <AlertDialogTitle>Cancel this analysis?</AlertDialogTitle>
+                  <AlertDialogDescription>
+                    It will stop and you won&apos;t get results. To run it again you will need to
+                    upload the file again.
+                  </AlertDialogDescription>
+                </AlertDialogHeader>
+                <AlertDialogFooter>
+                  <AlertDialogCancel>Keep running</AlertDialogCancel>
+                  <AlertDialogAction onClick={() => cancelJob(id)}>Cancel analysis</AlertDialogAction>
+                </AlertDialogFooter>
+              </AlertDialogContent>
+            </AlertDialog>
+          )}
+        </section>
+      )}
+
+      {isActive && isOwner && config?.emailNotifications && (
+        <EmailNotifyBox jobId={id} notifyState={job.notifyState} defaultEmail={user?.email} />
+      )}
+
+      {job.status === "error" &&
+        (() => {
+          // TASKS.md 2.3: surface the structured error code + heading
+          // written by worker.mark_job_error. resolveJobError falls back to
+          // a generic heading when the worker did not write a code.
+          const { heading, message } = resolveJobError(job);
+          return (
+            <section role="alert" className="rounded-lg border border-red-200 bg-red-50 p-4">
+              <h2 className="font-semibold text-red-900">{heading}</h2>
+              <p className="mt-1 text-sm text-red-800">{message}</p>
+              {job.errorCode && <p className="mt-2 font-mono text-xs text-red-700">Error code: {job.errorCode}</p>}
+              <div className="mt-3 flex flex-wrap gap-3">
+                <Button asChild size="sm">
+                  <Link to="/">Try another file</Link>
+                </Button>
+                {isOwner && !job.filesExpired && <DeleteJobDialog jobId={id} />}
+              </div>
+            </section>
+          );
+        })()}
+
+      {job.status === "canceled" && (
+        <section className="rounded-lg border border-slate-200 bg-white p-4">
+          <h2 className="font-semibold text-slate-900">This analysis was canceled</h2>
+          <div className="mt-3 flex flex-wrap gap-3">
+            <Button asChild size="sm">
+              <Link to="/">Analyze a file</Link>
+            </Button>
+            {isOwner && !job.filesExpired && <DeleteJobDialog jobId={id} />}
+          </div>
+        </section>
+      )}
+
+      {job.status === "complete" && (
+        <>
+          <ColumnSummary stats={job.stats} />
+
+          <div className="flex flex-wrap items-center gap-3">
+            {filesGone ? (
+              <p className="flex-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                The uploaded file and the CSV export were deleted after 7 days.
+              </p>
+            ) : (
+              <Button asChild>
+                <a href={exportUrl(id, keyFromUrl)}>
+                  <Download className="mr-2 h-4 w-4" aria-hidden />
+                  Download results (CSV)
+                </a>
+              </Button>
+            )}
+            {/* Offered even past the nominal expiry: if scheduled deletion
+                is late, the owner still needs a way to remove the files. */}
+            {isOwner && !job.filesExpired && <DeleteJobDialog jobId={id} />}
+            <Button asChild variant="outline">
+              <Link to="/">Analyze another file</Link>
+            </Button>
+          </div>
+
+          {outliers.length > 0 ? (
+            <OutlierTable outliers={outliers} modelType={job.modelType} />
+          ) : (
+            <p className="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
+              No rows stood out in this dataset.
+            </p>
+          )}
+        </>
+      )}
+
+      {isOwner && shareUrl && (
+        <section className="rounded-lg border border-slate-200 bg-white p-4" aria-label="Share">
+          <ShareLink
+            url={shareUrl}
+            caption={
+              job.status === "complete"
+                ? `Anyone with this link can view these results${expiresOn ? ` until ${expiresOn}` : " for 7 days after the upload"}. They cannot delete anything.`
+                : `Open this link later, on any device, to see the results${expiresOn ? ` (until ${expiresOn})` : ""}. Anyone you send it to can view them too.`
+            }
+          />
+        </section>
+      )}
+    </Shell>
   );
 }

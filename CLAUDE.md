@@ -23,6 +23,7 @@ When asked "what should I work on next?", start by reading `TASKS.md` and pick t
 autoencoders_census/
 ├── main.py                  # CLI entry point (click commands: train, evaluate, find_outliers, etc.)
 ├── worker.py                # Pub/Sub worker that dispatches Vertex AI training jobs
+├── notifications.py         # "Email me when it's ready" notifier thread (started by worker.py)
 ├── utils.py                 # Seed setting, model save/load, plotting, evaluation helpers
 ├── dataset/
 │   └── loader.py            # DataLoader: loads CSVs, bins numeric vars, applies "Rule of 9" filter
@@ -59,6 +60,7 @@ autoencoders_census/
 │   └── test_upload_pipeline.py        # Upload pipeline placeholder tests
 ├── .github/workflows/ci.yml # GitHub Actions CI pipeline
 ├── notebooks/               # Jupyter notebooks for exploration and analysis
+├── scripts/samples/         # build_samples.py: pre-processed sample analyses for the landing page
 ├── frontend/                # Full web UI (React + Express + TypeScript)
 │   ├── client/              # React 18 frontend (Vite, Tailwind, shadcn/ui)
 │   └── server/              # Express.js API server (file upload, GCS signed URLs, Firestore)
@@ -162,6 +164,24 @@ GOOGLE_CLOUD_PROJECT=your-project-id
 GCS_BUCKET_NAME=your-bucket-name
 PUBSUB_SUBSCRIPTION_ID=job-upload-topic-sub
 ```
+
+Open-access settings (TASKS.md Section 12; all optional):
+```
+# API server (frontend/server/config/env.ts)
+TRUST_PROXY_HOPS=1                  # proxies in front of the server; sets the client IP for rate limits
+GUEST_UPLOADS_PER_HOUR_PER_IP=60    # anonymous upload ceiling per IP
+EMAIL_NOTIFICATIONS_ENABLED=false   # show "email me when it's ready"; needs the worker settings below
+
+# Python worker (notifications.py)
+SMTP_HOST= SMTP_PORT=587 SMTP_SECURITY=starttls SMTP_USERNAME= SMTP_PASSWORD=
+EMAIL_FROM= APP_BASE_URL= NOTIFY_POLL_SECONDS=30
+```
+
+### Web UI access model
+- No route requires login. A request belongs to a signed-in user or to a guest (`req.session.guestId`), resolved by `frontend/server/middleware/identity.ts`. Use `getPrincipal(req)` on read routes and `ensurePrincipal` only on routes that create work, so passive traffic never creates a session.
+- Every job has a `shareToken`; `?key=` grants read-only access for 7 days. Mutating routes are owner-only and answer 404 to anyone else.
+- Send job data to clients only through `toPublicJob` / `toJobSummary` (`frontend/server/utils/jobAccess.ts`), which copy an allowlist of fields. Do not spread a Firestore job document into a response.
+- Sample pages are static JSON under `frontend/public/samples/`, regenerated with `scripts/samples/build_samples.py`. They are the only `*.json` there that git tracks.
 
 ## PR Workflow
 

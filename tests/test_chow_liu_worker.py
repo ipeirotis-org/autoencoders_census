@@ -150,6 +150,13 @@ class TestChowLiuLocalWorker:
         top_ids = {o["data"]["row_id"] for o in outliers[:15]}
         assert all(f"outlier_{i}" in top_ids for i in range(10))
 
+        # Each record carries its 1-based row in the uploaded file: the 120
+        # clean rows come first, then the 10 injected ones.
+        for rec in outliers:
+            kind, number = rec["data"]["row_id"].split("_")
+            expected = int(number) + 1 + (120 if kind == "outlier" else 0)
+            assert rec["row"] == expected
+
         # Per-column contributions exist, are sorted descending, and sum to ~100%
         for rec in outliers[:10]:
             contribs = rec["contributions"]

@@ -1,77 +1,34 @@
 import { useQuery } from '@tanstack/react-query';
-
-// Match the API_BASE convention used by frontend/client/utils/api.ts so
-// that split frontend/backend deployments reach the correct origin.
-const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
-
-interface JobStatus {
-  jobId: string;
-  status: 'queued' | 'processing' | 'training' | 'scoring' | 'complete' | 'error' | 'canceled';
-  stageProgress?: number;  // 0-100 percent for current stage
-  overallProgress?: number;  // 0-100 percent for entire job
-  fileName?: string;
-  fileSize?: number;
-  createdAt: string;
-  updatedAt: string;
-  // TASKS.md 2.3: structured error fields written by worker.mark_job_error.
-  // `error` is the human-readable message, `errorCode` is a stable
-  // machine-readable identifier (e.g. "csv_too_large", "no_usable_columns"),
-  // and `errorType` buckets the code into a pipeline stage
-  // ("validation" | "processing" | "training" | "scoring" | "internal").
-  error?: string;
-  errorCode?: string;
-  errorType?: string;
-  // Detection method chosen by the user ('autoencoder' or 'chow_liu').
-  modelType?: string;
-  // TASKS.md 3.2: model preset metadata persisted by the worker.
-  // `modelPreset` is the resolved preset id (small/medium/large) the
-  // worker actually used; `modelPresetRequested` is what the user /
-  // dropdown asked for (small/medium/large/auto).
-  modelPreset?: string;
-  modelPresetRequested?: string;
-  outliers?: any[];
-  stats?: any;
-  filesExpired?: boolean;
-}
-
-/** Custom error that preserves the HTTP status code. */
-class HttpError extends Error {
-  constructor(message: string, public readonly status: number) {
-    super(message);
-    this.name = 'HttpError';
-  }
-}
+import { ApiError, checkJobStatus, type PublicJob } from '@/utils/api';
 
 /** HTTP status codes where continuing to poll is pointless. */
 const NON_RETRIABLE_STATUSES = new Set([400, 401, 403, 404]);
 
+function isFinal(error: unknown): boolean {
+  return error instanceof ApiError && NON_RETRIABLE_STATUSES.has(error.status);
+}
+
 /**
- * Hook for polling job status with TanStack Query.
+ * Poll a job until it reaches a terminal state.
+ *
+ * `shareKey` is the `?key=` value from a shared link. Without it the
+ * request is authorized by this browser's session or the signed-in account.
  */
-export function useJobPolling(jobId: string | null) {
-  return useQuery<JobStatus>({
-    queryKey: ['jobStatus', jobId],
-    queryFn: async () => {
+export function useJobPolling(jobId: string | null, shareKey?: string | null) {
+  return useQuery<PublicJob>({
+    queryKey: ['jobStatus', jobId, shareKey ?? null],
+    queryFn: () => {
       if (!jobId) {
         throw new Error('Job ID is required');
       }
-
-      const response = await fetch(`${API_BASE}/api/jobs/job-status/${jobId}`, {
-        credentials: 'include',
-      });
-
-      if (!response.ok) {
-        throw new HttpError('Failed to fetch job status', response.status);
-      }
-
-      return response.json();
+      return checkJobStatus(jobId, shareKey);
     },
     enabled: !!jobId,
+    // A 404 will not fix itself; retrying only delays the "not available"
+    // page. Transient failures get the default few retries.
+    retry: (failureCount, error) => !isFinal(error) && failureCount < 3,
     refetchInterval: (query) => {
-      // Stop polling on non-retriable HTTP errors (401 = session expired,
-      // 404 = job not found). Transient 5xx errors keep polling.
-      const err = query.state.error;
-      if (err instanceof HttpError && NON_RETRIABLE_STATUSES.has(err.status)) {
+      if (isFinal(query.state.error)) {
         return false;
       }
 

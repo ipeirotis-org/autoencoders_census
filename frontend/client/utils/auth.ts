@@ -64,52 +64,69 @@ async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   });
 }
 
+/** Who is using the site right now. Being signed out is the normal case. */
+export interface SessionInfo {
+  /** The signed-in account, or null. */
+  user: User | null;
+  /** True once this browser has uploaded something without an account. */
+  guest: boolean;
+}
+
 /**
- * Fetch the current authenticated user, or null if no session is active.
- * Distinguishes 401 (return null, expected for logged-out users) from other
- * failures (throw, so React Query treats them as real errors and we surface
- * them in the UI).
+ * Fetch the current session. Signed-out visitors get `{ user: null }` with a
+ * 200, so any thrown error here is a real failure (5xx, network).
  */
-export async function getCurrentUser(): Promise<User | null> {
-  const res = await authFetch("/api/auth/me", { method: "GET" });
-  if (res.status === 401) return null;
+export async function getSession(): Promise<SessionInfo> {
+  const res = await authFetch("/api/auth/session", { method: "GET" });
   if (!res.ok) {
     throw new AuthError(await parseError(res), res.status);
   }
   const body = await res.json();
-  return body.user as User;
+  return { user: (body?.user as User) ?? null, guest: body?.guest === true };
+}
+
+/** Result of signing in or up. */
+export interface AuthResult {
+  user: User;
+  /** Analyses this browser ran as a guest that were moved into the account. */
+  claimedJobs: number;
+}
+
+async function authResult(res: Response): Promise<AuthResult> {
+  if (!res.ok) {
+    throw new AuthError(await parseError(res), res.status);
+  }
+  const body = await res.json();
+  return {
+    user: body.user as User,
+    claimedJobs: typeof body?.claimedJobs === "number" ? body.claimedJobs : 0,
+  };
 }
 
 /**
  * Sign up a new account. The server logs the user in via the same response,
  * so the returned user is already authenticated for follow-up requests.
  */
-export async function signup(email: string, password: string): Promise<User> {
-  const res = await authFetch("/api/auth/signup", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) {
-    throw new AuthError(await parseError(res), res.status);
-  }
-  const body = await res.json();
-  return body.user as User;
+export async function signup(email: string, password: string): Promise<AuthResult> {
+  return authResult(
+    await authFetch("/api/auth/signup", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    })
+  );
 }
 
 /**
  * Log in with email + password. Server creates a session and the cookie
  * is set on the response, so subsequent calls are authenticated.
  */
-export async function login(email: string, password: string): Promise<User> {
-  const res = await authFetch("/api/auth/login", {
-    method: "POST",
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) {
-    throw new AuthError(await parseError(res), res.status);
-  }
-  const body = await res.json();
-  return body.user as User;
+export async function login(email: string, password: string): Promise<AuthResult> {
+  return authResult(
+    await authFetch("/api/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    })
+  );
 }
 
 /**

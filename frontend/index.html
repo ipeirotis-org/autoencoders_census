@@ -5,7 +5,14 @@
     <!-- Use your AutoEncoder logo as the favicon -->
     <link rel="icon" type="image/png" href="/AutoEncoder_logo.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Autoencoder Platform</title>
+    <!-- Result pages can carry a share key in the query string. Never send
+         the full address to other sites in the Referer header. -->
+    <meta name="referrer" content="same-origin" />
+    <meta
+      name="description"
+      content="Upload a CSV of survey responses and find the respondents whose answers don't fit. No attention checks and no account needed."
+    />
+    <title>Aletheia: find survey responses that don't add up</title>
   </head>
   <body>
     <div id="root"></div>
