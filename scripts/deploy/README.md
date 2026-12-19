@@ -29,6 +29,8 @@ Service settings are kept as they are. To change a variable in the same run:
 API_ENV_UPDATES=TRUST_PROXY_HOPS=1 scripts/deploy/deploy.sh
 ```
 
+`WORKER_ENV_UPDATES` does the same for the worker. `WORKER_SECRET_UPDATES` takes `NAME=SECRET:VERSION` pairs and makes the worker read those variables from Secret Manager, so a secret's value never passes through the script or the service's settings (see [Email notifications](#email-notifications)).
+
 Names and locations can be overridden with `PROJECT_ID`, `REGION`, `REPO`, `API_SERVICE`, `WORKER_SERVICE`, `PUBLIC_URL`, `TAG`, `TOPIC`, `PUSH_SUBSCRIPTION`, `PUSH_PATH` and `PUSH_SERVICE_ACCOUNT`.
 
 ## Permissions
@@ -94,7 +96,64 @@ Job documents written by a newer version have extra fields that an older server 
 
 ## Email notifications
 
-Off unless `EMAIL_NOTIFICATIONS_ENABLED=true` is set on `api` and the `SMTP_*`, `EMAIL_FROM` and `APP_BASE_URL` variables are set on `worker` (password through Secret Manager).
+Off unless `EMAIL_NOTIFICATIONS_ENABLED=true` is set on `api` and the worker has its mail settings. Production sends through Postmark (`notifications.py` lists every setting, including the SMTP alternative). None of the steps below has been run against the project yet.
+
+### Switching it on
+
+1. **Token.** Store the Postmark server's API token in Secret Manager and let the worker's runtime account read it. A Postmark server of its own keeps this application's activity and bounces apart from any other application's.
+
+   ```bash
+   P=autoencoders-census
+   # Paste the token and press Enter: it is not echoed and not kept in the shell history.
+   read -rs TOKEN && printf '%s' "$TOKEN" | gcloud secrets create POSTMARK_SERVER_TOKEN --project=$P --data-file=-; unset TOKEN
+   gcloud secrets add-iam-policy-binding POSTMARK_SERVER_TOKEN --project=$P \
+     --member=serviceAccount:ae-worker@$P.iam.gserviceaccount.com --role=roles/secretmanager.secretAccessor
+   ```
+
+2. **Sender.** `MAIL_FROM_ADDRESS` has to be on a domain verified in the Postmark account (its DKIM and Return-Path records in DNS), or be a confirmed sender signature. Under a domain that publishes a DMARC `reject` policy, as universities usually do, only a verified domain gets through.
+
+3. **Worker, then the web server:**
+
+   ```bash
+   ONLY=worker \
+   WORKER_SECRET_UPDATES=POSTMARK_SERVER_TOKEN=POSTMARK_SERVER_TOKEN:latest \
+   WORKER_ENV_UPDATES=MAIL_FROM_ADDRESS=<sender address>,APP_BASE_URL=https://aletheia.stern.nyu.edu \
+     scripts/deploy/deploy.sh
+   ONLY=api API_ENV_UPDATES=EMAIL_NOTIFICATIONS_ENABLED=true scripts/deploy/deploy.sh
+   ```
+
+   `MAIL_FROM_NAME` (default `Aletheia`) and `MAIL_STREAM` (default `outbound`) are optional.
+
+4. **The scheduled sweep** below.
+
+5. **One real message.** Upload a file, ask for the email, and look for `Notification sent for job` in the worker log. In Postmark's activity the message carries the tag `analysis-ready`, with open and link tracking off.
+
+### When a message is not sent
+
+The worker log and the job's `notifyError` field carry the HTTP status and Postmark's error number, never the provider's text.
+
+| Logged reason | Meaning |
+|---|---|
+| `HTTP 401, Postmark error 10` | The token is wrong or missing. |
+| `HTTP 422, Postmark error 406` | The address is inactive in Postmark (it bounced before, or its owner reported a message as spam). Closed at once, not retried. |
+| `HTTP 422, Postmark error 412` or `413` | The Postmark account is not approved to send yet; while approval is pending it sends only to the sender's own domain. |
+| `HTTP 422`, another error number | Usually the sender: `MAIL_FROM_ADDRESS` is not verified in this Postmark account. Postmark's API documentation lists every number. |
+| `HTTP 403`, no error number | The request was refused before it reached Postmark's API. This has been seen from Cloud Run's shared outbound addresses. See below. |
+
+Everything except 406 is tried three times, 2 and then 4 minutes apart, on the next sweeps.
+
+If 403 keeps coming back, give the worker a fixed outbound address. These commands have not been tried on this project, and Cloud NAT and a reserved address are billed while they exist:
+
+```bash
+P=autoencoders-census; R=us-central1
+gcloud compute addresses create aletheia-egress-ip --project=$P --region=$R
+gcloud compute routers create aletheia-egress-router --project=$P --network=default --region=$R
+gcloud compute routers nats create aletheia-egress-nat --project=$P --router=aletheia-egress-router --region=$R \
+  --nat-external-ip-pool=aletheia-egress-ip --nat-all-subnet-ip-ranges
+gcloud run services update worker --project=$P --region=$R --network=default --subnet=default --vpc-egress=all-traffic
+```
+
+### The scheduled sweep
 
 Nothing runs on the worker between requests, so it sends due messages from inside a request, in two places:
 

@@ -73,7 +73,7 @@ NOTIFY_PATH = os.getenv("NOTIFY_PATH", "/notifications/sweep")
 
 
 def _load_notifier_config():
-    """SMTP settings for "email me when it's ready", or None when email is off.
+    """Mail settings for "email me when it's ready", or None when email is off.
 
     A broken configuration is logged and leaves email off; it never stops the
     worker from processing jobs.

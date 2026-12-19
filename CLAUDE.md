@@ -177,9 +177,10 @@ TRUST_PROXY_HOPS=1                  # proxies in front of the server; sets the c
 GUEST_UPLOADS_PER_HOUR_PER_IP=60    # anonymous upload ceiling per IP
 EMAIL_NOTIFICATIONS_ENABLED=false   # show "email me when it's ready"; needs the worker settings below
 
-# Python worker (notifications.py)
-SMTP_HOST= SMTP_PORT=587 SMTP_SECURITY=starttls SMTP_USERNAME= SMTP_PASSWORD=
-EMAIL_FROM= APP_BASE_URL= NOTIFY_POLL_SECONDS=30
+# Python worker (notifications.py): Postmark in production, SMTP as the alternative
+POSTMARK_SERVER_TOKEN= MAIL_FROM_ADDRESS= MAIL_FROM_NAME=Aletheia MAIL_STREAM=outbound
+SMTP_HOST= SMTP_PORT=587 SMTP_SECURITY=starttls SMTP_USERNAME= SMTP_PASSWORD= EMAIL_FROM=
+APP_BASE_URL= NOTIFY_POLL_SECONDS=30 MAIL_PROVIDER=
 ```
 
 ### Web UI access model

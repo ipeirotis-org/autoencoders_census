@@ -62,7 +62,7 @@ export const env = cleanEnv(process.env, {
     desc:
       'Offer "email me when it is ready" on running jobs. The API only records ' +
       'the request; the Python worker sends the mail, so enable this only when ' +
-      'the worker has SMTP_* and APP_BASE_URL configured (see notifications.py)',
+      'the worker has its mail settings and APP_BASE_URL configured (see notifications.py)',
   }),
   GUEST_UPLOADS_PER_HOUR_PER_IP: num({
     default: 60,

@@ -8,7 +8,8 @@
 # so nothing untracked (a local .env, a key file, node_modules) can reach an
 # image. Existing service settings (environment variables, secrets, service
 # account, sizing) are kept: only the image changes, plus any variables named
-# in API_ENV_UPDATES / WORKER_ENV_UPDATES.
+# in API_ENV_UPDATES / WORKER_ENV_UPDATES and any Secret Manager secrets named
+# in WORKER_SECRET_UPDATES.
 #
 # Order: worker first, then the web server. The new worker accepts the old
 # server's messages; the new server sends fields the old worker ignores.
@@ -25,6 +26,7 @@
 #   DRY_RUN=1 scripts/deploy/deploy.sh       # print the commands only
 #   ONLY=api scripts/deploy/deploy.sh        # one service (api | worker)
 #   API_ENV_UPDATES=TRUST_PROXY_HOPS=1 scripts/deploy/deploy.sh
+#   WORKER_SECRET_UPDATES=POSTMARK_SERVER_TOKEN=POSTMARK_SERVER_TOKEN:latest scripts/deploy/deploy.sh
 #
 # See scripts/deploy/README.md for the permissions this needs and for rollback.
 set -euo pipefail
@@ -39,6 +41,9 @@ ONLY="${ONLY:-both}"
 DRY_RUN="${DRY_RUN:-0}"
 API_ENV_UPDATES="${API_ENV_UPDATES:-}"
 WORKER_ENV_UPDATES="${WORKER_ENV_UPDATES:-}"
+# NAME=SECRET:VERSION pairs, comma-separated: environment variables the worker
+# reads from Secret Manager. The value never passes through this script.
+WORKER_SECRET_UPDATES="${WORKER_SECRET_UPDATES:-}"
 TOPIC="${TOPIC:-job-upload-topic}"
 PUSH_SUBSCRIPTION="${PUSH_SUBSCRIPTION:-job-upload-topic-push}"
 PUSH_PATH="${PUSH_PATH:-/pubsub/push}"
@@ -148,6 +153,7 @@ if want worker; then
   say "Deploying the worker"
   worker_args=(run deploy "$WORKER_SERVICE" --region="$REGION" --image="$WORKER_IMAGE")
   [ -n "$WORKER_ENV_UPDATES" ] && worker_args+=(--update-env-vars="$WORKER_ENV_UPDATES")
+  [ -n "$WORKER_SECRET_UPDATES" ] && worker_args+=(--update-secrets="$WORKER_SECRET_UPDATES")
   run "${GCLOUD[@]}" "${worker_args[@]}"
 fi
 

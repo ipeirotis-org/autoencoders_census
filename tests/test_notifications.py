@@ -691,3 +691,284 @@ class TestSendEmail:
             ("send", "person@example.com"),
             ("quit",),
         ]
+
+
+# --------------------------------------------------------------------------
+# Postmark
+# --------------------------------------------------------------------------
+
+POSTMARK_ENV = {
+    "POSTMARK_SERVER_TOKEN": "server-token-123",
+    "MAIL_FROM_ADDRESS": "no-reply@mail.example.org",
+    "APP_BASE_URL": "https://app.example.org",
+}
+
+POSTMARK_CONFIG = NotifierConfig(
+    provider="postmark",
+    postmark_token="server-token-123",
+    email_from="Aletheia <no-reply@mail.example.org>",
+    app_base_url="https://app.example.org",
+)
+
+
+class TestPostmarkConfig:
+    def test_a_server_token_selects_postmark(self):
+        config = load_config(POSTMARK_ENV)
+
+        assert config.provider == "postmark"
+        assert config.postmark_token == "server-token-123"
+        assert config.postmark_stream == "outbound"
+        assert config.email_from == "Aletheia <no-reply@mail.example.org>"
+        assert config.transport == "Postmark, stream outbound"
+
+    def test_sender_name_and_stream_can_be_set(self):
+        config = load_config(
+            {**POSTMARK_ENV, "MAIL_FROM_NAME": "Aletheia at Example", "MAIL_STREAM": "notices"}
+        )
+
+        assert config.email_from == "Aletheia at Example <no-reply@mail.example.org>"
+        assert config.postmark_stream == "notices"
+
+    def test_a_token_read_from_a_secret_file_loses_its_newline(self):
+        config = load_config({**POSTMARK_ENV, "POSTMARK_SERVER_TOKEN": "server-token-123\n"})
+
+        assert config.postmark_token == "server-token-123"
+
+    def test_email_from_is_accepted_as_the_postmark_sender(self):
+        env = {k: v for k, v in POSTMARK_ENV.items() if k != "MAIL_FROM_ADDRESS"}
+        config = load_config({**env, "EMAIL_FROM": "Aletheia <a@example.org>"})
+
+        assert config.provider == "postmark"
+        assert config.email_from == "Aletheia <a@example.org>"
+
+    def test_mail_from_address_also_serves_smtp_and_wins_over_email_from(self):
+        config = load_config(
+            {
+                "SMTP_HOST": "smtp.example.org",
+                "EMAIL_FROM": "Old <old@example.org>",
+                "MAIL_FROM_ADDRESS": "new@example.org",
+                "APP_BASE_URL": "https://app.example.org",
+            }
+        )
+
+        assert config.provider == "smtp"
+        assert config.email_from == "Aletheia <new@example.org>"
+
+    def test_mail_provider_overrides_the_automatic_choice(self):
+        config = load_config(
+            {
+                **POSTMARK_ENV,
+                "MAIL_PROVIDER": "smtp",
+                "SMTP_HOST": "smtp.example.org",
+            }
+        )
+
+        assert config.provider == "smtp"
+        assert config.smtp_host == "smtp.example.org"
+        assert config.postmark_token is None
+
+    def test_smtp_settings_are_not_read_for_postmark(self):
+        # A leftover SMTP value must not break a Postmark configuration.
+        config = load_config({**POSTMARK_ENV, "SMTP_PORT": "not-a-number", "SMTP_SECURITY": "plain"})
+
+        assert config.provider == "postmark"
+
+    @pytest.mark.parametrize(
+        "env, missing",
+        [
+            ({"MAIL_PROVIDER": "postmark", "MAIL_FROM_ADDRESS": "a@example.org",
+              "APP_BASE_URL": "https://app.example.org"}, "POSTMARK_SERVER_TOKEN"),
+            ({"POSTMARK_SERVER_TOKEN": "t", "APP_BASE_URL": "https://app.example.org"},
+             "MAIL_FROM_ADDRESS"),
+            ({"POSTMARK_SERVER_TOKEN": "t", "MAIL_FROM_ADDRESS": "a@example.org"}, "APP_BASE_URL"),
+            # A sender with nothing to send through.
+            ({"MAIL_FROM_ADDRESS": "a@example.org", "APP_BASE_URL": "https://app.example.org"},
+             "POSTMARK_SERVER_TOKEN or SMTP_HOST"),
+        ],
+    )
+    def test_partial_configuration_names_what_is_missing(self, env, missing):
+        with pytest.raises(ValueError, match=missing):
+            load_config(env)
+
+    @pytest.mark.parametrize(
+        "override",
+        [
+            {"MAIL_PROVIDER": "sendgrid"},
+            {"MAIL_FROM_ADDRESS": "Aletheia <a@example.org>"},
+            {"MAIL_FROM_ADDRESS": "a@example.org\nBcc: x@example.org"},
+            {"MAIL_FROM_NAME": "Aletheia\nBcc: x@example.org"},
+            {"MAIL_STREAM": "two words"},
+            {"NOTIFY_POLL_SECONDS": "soon"},
+        ],
+    )
+    def test_invalid_values_are_rejected(self, override):
+        with pytest.raises(ValueError):
+            load_config({**POSTMARK_ENV, **override})
+
+    def test_secrets_never_appear_in_the_config_repr(self):
+        postmark = load_config(POSTMARK_ENV)
+        smtp = load_config(
+            {
+                "SMTP_HOST": "smtp.example.org",
+                "SMTP_PASSWORD": "smtp-secret-456",
+                "EMAIL_FROM": "a@example.org",
+                "APP_BASE_URL": "https://app.example.org",
+            }
+        )
+
+        assert "server-token-123" not in repr(postmark)
+        assert "smtp-secret-456" not in repr(smtp)
+
+
+class FakeResponse:
+    def __init__(self, status_code=200, body=None, text=None):
+        self.status_code = status_code
+        self._body = body
+        self._text = text
+
+    def json(self):
+        if self._body is None:
+            raise ValueError("not JSON")
+        return self._body
+
+
+ACCEPTED = {"ErrorCode": 0, "Message": "OK", "MessageID": "id-1", "To": "person@example.com"}
+
+
+class TestSendPostmark:
+    def _post(self, monkeypatch, response):
+        calls = []
+
+        def fake_post(url, **kwargs):
+            calls.append((url, kwargs))
+            return response
+
+        monkeypatch.setattr(notifications.requests, "post", fake_post)
+        return calls
+
+    def test_request_carries_the_message_with_tracking_off(self, monkeypatch):
+        calls = self._post(monkeypatch, FakeResponse(200, ACCEPTED))
+        message = build_message(POSTMARK_CONFIG, "job-1", make_job(), "person@example.com")
+
+        notifications.send_postmark(POSTMARK_CONFIG, message)
+
+        [(url, kwargs)] = calls
+        assert url == "https://api.postmarkapp.com/email"
+        assert kwargs["headers"]["X-Postmark-Server-Token"] == "server-token-123"
+        assert kwargs["timeout"] == notifications.POSTMARK_TIMEOUT_SECONDS
+        payload = kwargs["json"]
+        assert payload["From"] == "Aletheia <no-reply@mail.example.org>"
+        assert payload["To"] == "person@example.com"
+        assert payload["Subject"] == "Your Aletheia analysis is ready"
+        assert payload["MessageStream"] == "outbound"
+        assert payload["TrackOpens"] is False
+        assert payload["TrackLinks"] == "None"
+        assert payload["Headers"] == [{"Name": "Auto-Submitted", "Value": "auto-generated"}]
+        link = f"https://app.example.org/job/job-1?key={SHARE_KEY}"
+        assert link in payload["TextBody"]
+        assert f'href="{link}"' in payload["HtmlBody"]
+
+    def test_the_configured_stream_is_used(self, monkeypatch):
+        calls = self._post(monkeypatch, FakeResponse(200, ACCEPTED))
+        config = load_config({**POSTMARK_ENV, "MAIL_STREAM": "notices"})
+
+        notifications.send_postmark(config, build_message(config, "job-1", make_job(), "p@example.com"))
+
+        assert calls[0][1]["json"]["MessageStream"] == "notices"
+
+    @pytest.mark.parametrize(
+        "response, status, code, permanent",
+        [
+            # Wrong or missing token.
+            (FakeResponse(401, {"ErrorCode": 10, "Message": "bad token"}), 401, 10, False),
+            # Inactive recipient: Postmark will never take this address.
+            (FakeResponse(422, {"ErrorCode": 406, "Message": "inactive: person@example.com"}), 422, 406, True),
+            # Refused before reaching the API (no JSON body).
+            (FakeResponse(403, None), 403, None, False),
+            (FakeResponse(503, None), 503, None, False),
+            # A 200 that does not say the message was accepted.
+            (FakeResponse(200, {"ErrorCode": 300, "Message": "invalid"}), 200, 300, False),
+            (FakeResponse(200, None), 200, None, False),
+        ],
+    )
+    def test_anything_but_an_accepted_message_raises(self, monkeypatch, response, status, code, permanent):
+        self._post(monkeypatch, response)
+        message = build_message(POSTMARK_CONFIG, "job-1", make_job(), "person@example.com")
+
+        with pytest.raises(notifications.PostmarkError) as caught:
+            notifications.send_postmark(POSTMARK_CONFIG, message)
+
+        assert (caught.value.status, caught.value.code, caught.value.permanent) == (status, code, permanent)
+        # The provider's text can name the recipient; ours must not.
+        assert "person@example.com" not in str(caught.value)
+        assert "person@example.com" not in notifications._failure_reason(caught.value)
+
+    def test_deliver_uses_postmark_or_smtp_by_configuration(self, monkeypatch):
+        calls = self._post(monkeypatch, FakeResponse(200, ACCEPTED))
+        smtp_sent = []
+        monkeypatch.setattr(notifications, "send_email", lambda config, message: smtp_sent.append(message))
+
+        notifications.deliver(
+            POSTMARK_CONFIG, build_message(POSTMARK_CONFIG, "job-1", make_job(), "p@example.com")
+        )
+        notifications.deliver(CONFIG, build_message(CONFIG, "job-1", make_job(), "p@example.com"))
+
+        assert len(calls) == 1
+        assert len(smtp_sent) == 1
+
+
+class TestPostmarkFailures:
+    def test_an_inactive_address_is_closed_at_once(self):
+        db = FakeDb({"job-1": make_job()})
+        calls = []
+
+        def refuse(config, message):
+            calls.append(message)
+            raise notifications.PostmarkError(422, 406)
+
+        counts = process_pending_notifications(db, POSTMARK_CONFIG, send=refuse, now=NOW)
+
+        assert counts["failed"] == 1
+        assert counts["retry"] == 0
+        assert len(calls) == 1
+        job = db.jobs["job-1"]
+        assert job["notifyState"] == "failed"
+        assert job["notifyError"] == "PostmarkError (HTTP 422, Postmark error 406)"
+        assert "notifyEmail" not in job
+
+    def test_a_refused_request_is_retried_and_then_delivered(self):
+        db = FakeDb({"job-1": make_job()})
+        sent = []
+
+        def refuse_once(config, message):
+            if not sent:
+                sent.append(None)
+                raise notifications.PostmarkError(403)
+            sent.append(message)
+
+        first = process_pending_notifications(db, POSTMARK_CONFIG, send=refuse_once, now=NOW)
+        assert first["retry"] == 1
+        assert db.jobs["job-1"]["notifyState"] == "pending"
+        assert db.jobs["job-1"]["notifyEmail"] == "person@example.com"
+
+        later = process_pending_notifications(
+            db, POSTMARK_CONFIG, send=refuse_once, now=NOW + timedelta(minutes=5)
+        )
+        assert later["sent"] == 1
+        assert db.jobs["job-1"]["notifyState"] == "sent"
+        assert "notifyEmail" not in db.jobs["job-1"]
+
+    def test_the_default_sender_follows_the_configuration(self, monkeypatch):
+        posted = []
+
+        def fake_post(url, **kwargs):
+            posted.append(kwargs["json"]["To"])
+            return FakeResponse(200, ACCEPTED)
+
+        monkeypatch.setattr(notifications.requests, "post", fake_post)
+        db = FakeDb({"job-1": make_job()})
+
+        counts = process_pending_notifications(db, POSTMARK_CONFIG, now=NOW)
+
+        assert counts["sent"] == 1
+        assert posted == ["person@example.com"]

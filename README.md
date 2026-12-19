@@ -126,17 +126,27 @@ The web app does not require a login (`TASKS.md` Section 12 has the full design)
 **Email notifications** are sent by the Python worker (`notifications.py`) when these are set. `worker.py` polls from a background thread; the Cloud Run worker (`worker_http.py`) sends what is due at the end of each delivery and on `POST /notifications/sweep`, which a Cloud Scheduler job should call (see `scripts/deploy/README.md`):
 
 ```env
+# Postmark (what production uses)
+POSTMARK_SERVER_TOKEN=...     # the Postmark server's API token; keep in a secret store, not in the repo
+MAIL_FROM_ADDRESS=no-reply@mail.example.org   # on a domain verified in Postmark
+MAIL_FROM_NAME=Aletheia       # optional
+MAIL_STREAM=outbound          # optional
+
+# or any SMTP server
 SMTP_HOST=smtp.example.org
 SMTP_PORT=587                 # 465 with SMTP_SECURITY=ssl
 SMTP_SECURITY=starttls        # starttls | ssl | none
 SMTP_USERNAME=...
 SMTP_PASSWORD=...             # keep in a secret store, not in the repo
 EMAIL_FROM="Aletheia <no-reply@example.org>"
+
+# both
 APP_BASE_URL=https://your-public-origin   # used for the link in the message
 NOTIFY_POLL_SECONDS=30
+MAIL_PROVIDER=                # postmark | smtp; unset = Postmark when its token is set, else SMTP
 ```
 
-One message is sent per request, with fixed wording and a link to the results; the address is deleted from the job afterwards.
+One message is sent per request, with fixed wording and a link to the results; the address is deleted from the job afterwards. Through Postmark, open and link tracking are off, so the results link is delivered as written.
 
 **Retention.** Uploaded files are removed by a 7-day lifecycle rule on the upload bucket. Guest job documents carry an `expireAt` field and stop being readable after 7 days; to have Firestore delete them as well, enable a TTL policy once:
 

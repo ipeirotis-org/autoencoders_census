@@ -26,8 +26,10 @@ Optional Environment Variables (Vertex AI mode only):
     - VERTEX_SERVICE_ACCOUNT: Service account for Vertex AI jobs (default: Compute Engine default)
 
 Optional Environment Variables (email notifications, see notifications.py):
-    - SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD
-    - EMAIL_FROM: From header of the "your analysis is ready" message
+    - POSTMARK_SERVER_TOKEN, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_STREAM:
+      send the "your analysis is ready" message through Postmark
+    - SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD,
+      EMAIL_FROM: send it through an SMTP server instead
     - APP_BASE_URL: public URL of the web app, used to build the results link
 """
 
@@ -2623,7 +2625,7 @@ if __name__ == "__main__":
 
     # "Email me when it's ready": a background thread watches Firestore for
     # finished jobs with a pending notification request. It is a no-op
-    # unless SMTP is configured (see notifications.py), and it covers both
+    # unless mail is configured (see notifications.py), and it covers both
     # modes because in vertex mode this process never sees a job finish.
     start_notifier(db)
 
