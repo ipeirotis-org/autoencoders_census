@@ -123,7 +123,7 @@ The web app does not require a login (`TASKS.md` Section 12 has the full design)
 | `GUEST_UPLOADS_PER_HOUR_PER_IP` | `60` | Ceiling on anonymous uploads per IP per hour. Signed-in users are exempt. |
 | `EMAIL_NOTIFICATIONS_ENABLED` | `false` | Shows "Email me when it's ready" on running jobs. Turn on only after the worker's mail settings below are in place. |
 
-**Email notifications** are sent by the Python worker (`notifications.py`) when these are set. `worker.py` polls from a background thread; the Cloud Run worker (`worker_http.py`) sends what is due at the end of each delivery:
+**Email notifications** are sent by the Python worker (`notifications.py`) when these are set. `worker.py` polls from a background thread; the Cloud Run worker (`worker_http.py`) sends what is due at the end of each delivery and on `POST /notifications/sweep`, which a Cloud Scheduler job should call (see `scripts/deploy/README.md`):
 
 ```env
 SMTP_HOST=smtp.example.org

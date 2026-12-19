@@ -1163,20 +1163,35 @@ def build_results_export(df, predicted_df, score_column='reconstruction_error'):
     holding the value the model expected. The first column is the row's
     1-based position in the uploaded file.
 
+    Uploaded columns always keep their own header. A header this function
+    adds gives way when the upload already uses it: the row column becomes
+    ``row_in_file`` and a prediction column becomes
+    ``"<column> (predicted 2)"``, so no uploaded column is overwritten.
+
     Headers and cells are escaped against spreadsheet formula injection,
     because the API streams the file as written.
     """
-    export = pd.DataFrame(index=df.index)
     source_columns = [c for c in df.columns if c != score_column]
+    taken = set(source_columns) | {score_column}
+
     row_header = 'row'
-    while row_header in source_columns:
+    while row_header in taken:
         row_header += '_in_file'
-    export[row_header] = np.arange(1, len(df) + 1)
+    taken.add(row_header)
+
+    columns = {row_header: pd.Series(np.arange(1, len(df) + 1), index=df.index)}
     for col in source_columns:
-        export[col] = df[col]
+        columns[col] = df[col]
         if predicted_df is not None and col in predicted_df.columns:
-            export[f"{col} (predicted)"] = predicted_df[col]
-    export[score_column] = df[score_column]
+            header = f"{col} (predicted)"
+            attempt = 2
+            while header in taken:
+                header = f"{col} (predicted {attempt})"
+                attempt += 1
+            taken.add(header)
+            columns[header] = predicted_df[col]
+    columns[score_column] = df[score_column]
+    export = pd.DataFrame(columns, index=df.index)
     # Same sort call as the list on the results page, so tied rows come out
     # in the same order in both.
     export = export.sort_values(by=score_column, ascending=False)

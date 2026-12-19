@@ -187,6 +187,68 @@ def test_notifications_still_run_after_a_nack(server):
     assert sweep.call_count == 1
 
 
+# --- The scheduled sweep ----------------------------------------------------
+# A delivery only sweeps when an upload arrives. A job that finishes later on
+# Vertex AI, or a message left pending after a failed attempt, needs a caller
+# that does not depend on the next upload.
+
+
+def test_sweep_endpoint_sends_due_notifications_without_running_a_job(server):
+    config = object()
+    with patch.object(worker_http, "_notifier_config", config), \
+         patch.object(worker_http.worker, "callback") as callback, \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications",
+             return_value={"sent": 2},
+         ) as sweep:
+        status = _post(server, b"", path=worker_http.NOTIFY_PATH)
+    assert status == 204
+    sweep.assert_called_once_with(worker_http.worker.db, config)
+    callback.assert_not_called()
+
+
+def test_sweep_endpoint_ignores_the_request_body(server):
+    with patch.object(worker_http, "_notifier_config", object()), \
+         patch.object(worker_http.worker, "callback") as callback, \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications", return_value={},
+         ) as sweep:
+        status = _post(server, _envelope(json.dumps({"jobId": "j1"})), path=worker_http.NOTIFY_PATH)
+    assert status == 204
+    assert sweep.call_count == 1
+    callback.assert_not_called()
+
+
+def test_sweep_endpoint_is_a_no_op_when_email_is_off(server):
+    with patch.object(worker_http, "_notifier_config", None), \
+         patch.object(worker_http.notifications, "process_pending_notifications") as sweep:
+        status = _post(server, b"", path=worker_http.NOTIFY_PATH + "/")
+    assert status == 204
+    sweep.assert_not_called()
+
+
+def test_sweep_endpoint_reports_a_failed_sweep(server):
+    """The scheduler's run history should show that mail is not going out."""
+    with patch.object(worker_http, "_notifier_config", object()), \
+         patch.object(
+             worker_http.notifications, "process_pending_notifications",
+             side_effect=RuntimeError("firestore unavailable"),
+         ):
+        status = _post(server, b"", path=worker_http.NOTIFY_PATH)
+    assert status == 500
+
+
+def test_sweep_endpoint_only_answers_post(server):
+    with patch.object(worker_http.notifications, "process_pending_notifications") as sweep:
+        try:
+            with urllib.request.urlopen(server + worker_http.NOTIFY_PATH, timeout=10) as resp:
+                status = resp.status
+        except urllib.error.HTTPError as e:
+            status = e.code
+    assert status == 404
+    sweep.assert_not_called()
+
+
 def test_a_bad_mail_configuration_leaves_email_off():
     with patch.object(worker_http.notifications, "load_config", side_effect=ValueError("bad port")):
         assert worker_http._load_notifier_config() is None

@@ -16,6 +16,10 @@
 # The web server's new revision gets no traffic until it has answered a few
 # requests on its own tagged URL.
 #
+# Last, the script checks that a Pub/Sub push subscription still connects the
+# upload topic to the worker. It only reads: when the subscription is missing
+# it prints the command that recreates it and exits with status 3.
+#
 # Usage:
 #   scripts/deploy/deploy.sh                 # build + deploy both services
 #   DRY_RUN=1 scripts/deploy/deploy.sh       # print the commands only
@@ -35,6 +39,10 @@ ONLY="${ONLY:-both}"
 DRY_RUN="${DRY_RUN:-0}"
 API_ENV_UPDATES="${API_ENV_UPDATES:-}"
 WORKER_ENV_UPDATES="${WORKER_ENV_UPDATES:-}"
+TOPIC="${TOPIC:-job-upload-topic}"
+PUSH_SUBSCRIPTION="${PUSH_SUBSCRIPTION:-job-upload-topic-push}"
+PUSH_PATH="${PUSH_PATH:-/pubsub/push}"
+PUSH_SERVICE_ACCOUNT="${PUSH_SERVICE_ACCOUNT:-ae-pubsub-pusher@${PROJECT_ID}.iam.gserviceaccount.com}"
 
 case "$ONLY" in both|api|worker) ;; *) echo "ONLY must be api, worker or both" >&2; exit 2 ;; esac
 
@@ -77,6 +85,21 @@ REVISION='d["status"].get("latestReadyRevisionName")'
 IMAGE='d["spec"]["template"]["spec"]["containers"][0].get("image")'
 RUNS_AS='d["spec"]["template"]["spec"].get("serviceAccountName")'
 CANDIDATE='next((t.get("url") for t in d["status"].get("traffic", []) if t.get("tag") == "candidate"), "")'
+
+URL='d["status"].get("url")'
+
+# push_subscription_ok <worker url>: is there a push subscription on the upload
+# topic that delivers to this worker? Reads the subscription list as JSON.
+push_subscription_ok() {
+  "${GCLOUD[@]}" pubsub subscriptions list --format=json | python3 -c 'import json, sys
+topic, url = sys.argv[1], sys.argv[2].rstrip("/")
+ok = any(
+    s.get("topic", "").endswith("/topics/" + topic)
+    and (s.get("pushConfig") or {}).get("pushEndpoint", "").startswith(url + "/")
+    for s in json.load(sys.stdin)
+)
+sys.exit(0 if ok else 1)' "$TOPIC" "$1"
+}
 
 fetch() {  # fetch <url> <expected text>
   local body
@@ -163,4 +186,28 @@ fi
 say "Done. To roll back:"
 [ -n "$PREVIOUS_API" ] && echo "  gcloud run services update-traffic ${API_SERVICE} --project=${PROJECT_ID} --region=${REGION} --to-revisions=${PREVIOUS_API}=100"
 [ -n "$PREVIOUS_WORKER" ] && echo "  gcloud run services update-traffic ${WORKER_SERVICE} --project=${PROJECT_ID} --region=${REGION} --to-revisions=${PREVIOUS_WORKER}=100"
+
+# Uploads reach the worker only through a push subscription on the upload
+# topic. Pub/Sub deletes a subscription that has had no activity for 31 days
+# unless it was created with --expiration-period=never, and a quiet month is
+# normal for a demo. Without the subscription every upload stays queued.
+if [ "$DRY_RUN" != "1" ]; then
+  say "Checking that uploads can reach the worker"
+  WORKER_URL="$(service_json "$WORKER_SERVICE" | field "$URL")"
+  if push_subscription_ok "$WORKER_URL"; then
+    echo "ok: a push subscription on ${TOPIC} delivers to ${WORKER_URL}"
+  else
+    echo "ACTION NEEDED: no push subscription on ${TOPIC} delivers to ${WORKER_URL}." >&2
+    echo "Uploads will stay queued until one exists. To create it:" >&2
+    cat >&2 <<EOF
+  gcloud pubsub subscriptions create ${PUSH_SUBSCRIPTION} \\
+    --project=${PROJECT_ID} --topic=${TOPIC} \\
+    --push-endpoint=${WORKER_URL}${PUSH_PATH} \\
+    --push-auth-service-account=${PUSH_SERVICE_ACCOUNT} \\
+    --push-auth-token-audience=${WORKER_URL} \\
+    --ack-deadline=600 --expiration-period=never
+EOF
+    exit 3
+  fi
+fi
 exit 0

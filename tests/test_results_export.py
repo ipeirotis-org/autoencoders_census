@@ -69,6 +69,49 @@ class TestBuildResultsExport:
         assert list(export.columns)[:2] == ["row_in_file", "row"]
         assert list(export["row_in_file"]) == [2, 3, 1]
 
+    def test_prediction_header_never_overwrites_an_uploaded_column(self):
+        """An upload may already hold a column called "<col> (predicted)"."""
+        for uploaded_first in (False, True):
+            order = ["q1 (predicted)", "q1"] if uploaded_first else ["q1", "q1 (predicted)"]
+            frame = pd.DataFrame({
+                "q1": ["a", "b", "a"],
+                "q1 (predicted)": ["theirs-1", "theirs-2", "theirs-3"],
+                "reconstruction_error": [0.2, 0.9, 0.5],
+            })[order + ["reconstruction_error"]]
+            predicted = pd.DataFrame({"q1": ["m1", "m2", "m3"]})
+
+            export = worker.build_results_export(frame, predicted)
+
+            assert sorted(export.columns) == sorted(
+                ["row", "q1", "q1 (predicted)", "q1 (predicted 2)", "reconstruction_error"]
+            )
+            assert len(set(export.columns)) == len(export.columns)
+            # The uploaded column keeps its header and its values ...
+            assert list(export["q1 (predicted)"]) == ["theirs-2", "theirs-3", "theirs-1"]
+            # ... and the model's values sit right after the column they describe.
+            assert list(export["q1 (predicted 2)"]) == ["m2", "m3", "m1"]
+            names = list(export.columns)
+            assert names.index("q1 (predicted 2)") == names.index("q1") + 1
+
+    def test_prediction_headers_stay_distinct_when_both_columns_are_modelled(self):
+        frame = pd.DataFrame({
+            "q1": ["a", "b"],
+            "q1 (predicted)": ["c", "d"],
+            "q1 (predicted 2)": ["e", "f"],
+            "reconstruction_error": [0.9, 0.1],
+        })
+        predicted = pd.DataFrame({"q1": ["m1", "m2"], "q1 (predicted)": ["n1", "n2"]})
+
+        export = worker.build_results_export(frame, predicted)
+
+        assert list(export.columns) == [
+            "row", "q1", "q1 (predicted 3)", "q1 (predicted)",
+            "q1 (predicted) (predicted)", "q1 (predicted 2)", "reconstruction_error",
+        ]
+        assert list(export["q1 (predicted 3)"]) == ["m1", "m2"]
+        assert list(export["q1 (predicted) (predicted)"]) == ["n1", "n2"]
+        assert list(export["q1 (predicted 2)"]) == ["e", "f"]
+
     def test_escapes_formula_cells_and_headers_but_not_numbers(self):
         frame = pd.DataFrame({
             "=cmd": ["=1+1", "@sum", "plain"],

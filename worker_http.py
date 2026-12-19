@@ -15,6 +15,10 @@ Endpoints
 - ``POST /pubsub/push`` -- receives the Pub/Sub push envelope and runs the job.
   Returns **204** to ACK (success, or a poison message we intentionally drop)
   and **503** to NACK (transient failure -> Pub/Sub redelivers later).
+- ``POST /notifications/sweep`` -- sends the "email me when it's ready"
+  messages that are due and runs no job. Meant for a Cloud Scheduler job, so
+  that an email does not wait for the next upload. **204** when the sweep ran
+  (or email is off), **500** when it could not run.
 - ``GET /healthz`` -- liveness/readiness probe -> ``200 ok``.
 
 Job duration limit
@@ -64,6 +68,9 @@ worker._processing_mode = os.getenv("WORKER_MODE", "local")
 # subscription's push endpoint stay in sync via one env var.
 PUSH_PATH = os.getenv("PUSH_PATH", "/pubsub/push")
 
+# Path a scheduler calls to send due notifications without delivering a job.
+NOTIFY_PATH = os.getenv("NOTIFY_PATH", "/notifications/sweep")
+
 
 def _load_notifier_config():
     """SMTP settings for "email me when it's ready", or None when email is off.
@@ -81,25 +88,34 @@ def _load_notifier_config():
 _notifier_config = _load_notifier_config()
 
 
-def send_due_notifications() -> None:
+def send_due_notifications() -> bool:
     """Send the "email me when it's ready" messages that are due.
 
     ``worker.py`` (pull mode) polls for these from a background thread. A
     scale-to-zero service has no process left running between requests, so
-    push mode sends them at the end of each delivery instead: the job that
-    just finished is covered, and so is anything an earlier delivery left
-    behind. Jobs finished elsewhere (Vertex AI) are picked up by the next
-    delivery. Never raises: a mail problem must not make Pub/Sub redeliver a
-    job that already ran.
+    push mode sends them from inside a request instead, in two places:
+
+    - at the end of each delivery, which covers the job that just finished;
+    - on ``POST /notifications/sweep``, called on a schedule, which covers
+      what no delivery will: a job that finishes later on Vertex AI, and a
+      message left pending after a failed attempt when no further upload
+      arrives.
+
+    Returns False when the sweep could not run, True otherwise (including
+    when email is off). Never raises: a mail problem must not make Pub/Sub
+    redeliver a job that already ran. Claims are transactional
+    (``notifications._claim``), so overlapping sweeps do not send twice.
     """
     if _notifier_config is None:
-        return
+        return True
     try:
         counts = notifications.process_pending_notifications(worker.db, _notifier_config)
         if any(counts.values()):
             logger.info("Email notifications: %s", counts)
+        return True
     except Exception as e:
         logger.exception("Could not process email notifications: %s", e)
+        return False
 
 
 class PushMessage:
@@ -160,7 +176,15 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404, "not found")
 
     def do_POST(self) -> None:
-        if self.path.rstrip("/") != PUSH_PATH.rstrip("/"):
+        path = self.path.rstrip("/")
+        if path == NOTIFY_PATH.rstrip("/"):
+            # The body, if any, is ignored: the request only says "look now".
+            if send_due_notifications():
+                self._send(204)
+            else:
+                self._send(500, "sweep failed")
+            return
+        if path != PUSH_PATH.rstrip("/"):
             self._send(404, "not found")
             return
 

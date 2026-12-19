@@ -24,7 +24,7 @@ autoencoders_census/
 ├── main.py                  # CLI entry point (click commands: train, evaluate, find_outliers, etc.)
 ├── worker.py                # Pub/Sub worker that dispatches Vertex AI training jobs
 ├── worker_http.py           # HTTP front-end for the worker on Cloud Run (Pub/Sub push); production entry point
-├── notifications.py         # "Email me when it's ready": polled by worker.py, sent per delivery by worker_http.py
+├── notifications.py         # "Email me when it's ready": polled by worker.py; worker_http.py sends per delivery and on POST /notifications/sweep
 ├── utils.py                 # Seed setting, model save/load, plotting, evaluation helpers
 ├── dataset/
 │   └── loader.py            # DataLoader: loads CSVs, bins numeric vars, applies "Rule of 9" filter
