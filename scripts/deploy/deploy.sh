@@ -7,7 +7,7 @@
 # Images are built by Cloud Build from a clean export of the current commit,
 # so nothing untracked (a local .env, a key file, node_modules) can reach an
 # image. Each build is started and then watched through its status, so the
-# script works for an account that may not read Cloud Build's log bucket.
+# script does not depend on the account being able to read the build log.
 # Existing service settings (environment variables, secrets, service
 # account, sizing) are kept: only the image changes, plus any variables named
 # in API_ENV_UPDATES / WORKER_ENV_UPDATES and any Secret Manager secrets named
@@ -79,12 +79,12 @@ want() { [ "$ONLY" = both ] || [ "$ONLY" = "$1" ]; }
 # build <arguments of `gcloud builds submit`>: start a Cloud Build, wait for it,
 # and fail unless it succeeded.
 #
-# `gcloud builds submit` on its own waits by reading the build's log from Cloud
-# Build's default log bucket. Only a project Viewer, Editor or Owner may read
-# that bucket: for any other account the command ends in an error once the
-# build is over, whatever the build's result. So the build is started without
-# waiting, its log is shown live where the account may read it, and the result
-# is taken from the build's own status.
+# `gcloud builds submit` on its own waits by reading the build's log from the
+# bucket Cloud Build writes it to. For an account that may not read that
+# bucket the command reports an error once the build is over, whatever the
+# build's result. So the build is started without waiting, its log is shown
+# live where the account may read it, and the result is taken from the
+# build's own status.
 build() {
   local id status="" misses=0 tail_pid
   printf '+'; printf ' %q' "${GCLOUD[@]}" builds submit "$@" --async; printf '\n'

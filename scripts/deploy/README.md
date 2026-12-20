@@ -51,7 +51,7 @@ Whoever runs the script (a person in Cloud Shell, or a service account) needs:
 
 The build account is the project's default for Cloud Build, here the Compute Engine default service account; `gcloud builds list --limit=1 --format='value(serviceAccount)'` names it. Without the role on it, the first build is refused with `caller does not have permission to act as service account`, before anything is built or deployed. That account can usually change most of the project, so the role is a broad one to hand to an automated deployer; the alternative is that a project owner runs the script.
 
-No role on Cloud Build's log bucket is needed. Only a project Viewer, Editor or Owner can read that bucket, and `gcloud builds submit` fails for anyone else when it tries to. The script starts each build, shows its log live where the account may read it, and takes the result from the build's status.
+Reading the build log is optional. `gcloud builds submit` on its own waits by reading the log from the bucket Cloud Build writes it to, and reports an error when it may not read that bucket, whatever the build's result. The script starts each build, shows its log live where the account may read it, and takes the result from the build's status. In this project the logs go to the bucket `<project number>-global-cloudbuild-logs`, so an object-read role on the project is enough to see them; they are also in Cloud Logging under `resource.type="build"`.
 
 Recreating the push subscription needs two more: `roles/pubsub.editor` on the project, and `roles/iam.serviceAccountUser` on `ae-pubsub-pusher`, the account whose identity Pub/Sub presents to the worker.
 
@@ -85,7 +85,8 @@ Each subscription receives every upload, so with both in place a local worker an
 
 ## After a deploy
 
-- **Client address.** `TRUST_PROXY_HOPS` decides which address the rate limits count. Make one request from a known address, then find it in the `api` service log. If the logged address is Google's instead of yours, raise the value by one and redeploy with `API_ENV_UPDATES`.
+- **Client address.** `TRUST_PROXY_HOPS` decides which address the rate limits count. The service log cannot show it: behind the custom domain Cloud Run records `0.0.0.0` as the remote address. Compare counters instead. From two machines with different public addresses, at the same time and without cookies, request `/api/jobs` a few times and read the `RateLimit-Remaining` response header. Each machine should count down by one per request of its own. If the two share one countdown, every visitor is being counted as one address: raise the value by one and redeploy with `API_ENV_UPDATES`. If a forged `X-Forwarded-For` header starts a fresh countdown, the value is too high. Checked on 2026-12-20 with the default of 1: separate countdowns, forged header ignored.
+- **Logs.** The web server writes one JSON line per entry to standard output, which Cloud Run collects (`run.googleapis.com/stdout`, with `severity` set). Its runtime account needs no logging role.
 - **One upload.** Upload a small CSV without signing in, wait for the results, open the share link in a private window, and download the CSV.
 
 ## Rolling back
@@ -101,7 +102,9 @@ Job documents written by a newer version have extra fields that an older server 
 
 ## Email notifications
 
-Off unless `EMAIL_NOTIFICATIONS_ENABLED=true` is set on `api` and the worker has its mail settings. Production sends through Postmark (`notifications.py` lists every setting, including the SMTP alternative). None of the steps below has been run against the project yet.
+Off unless `EMAIL_NOTIFICATIONS_ENABLED=true` is set on `api` and the worker has its mail settings. Production sends through Postmark (`notifications.py` lists every setting, including the SMTP alternative).
+
+Status on 2026-12-20: steps 1 to 3 were run and the worker has its mail settings, but Postmark refused the first message with `HTTP 403, Postmark error 1480` (see the table below), so `EMAIL_NOTIFICATIONS_ENABLED` is back to `false` on `api` and the scheduled sweep has not been created. Once Postmark accepts the worker's requests, set the variable to `true` and continue from step 4.
 
 ### Switching it on
 
@@ -143,9 +146,12 @@ The worker log and the job's `notifyError` field carry the HTTP status and Postm
 | `HTTP 422, Postmark error 406` | The address is inactive in Postmark (it bounced before, or its owner reported a message as spam). Closed at once, not retried. |
 | `HTTP 422, Postmark error 412` or `413` | The Postmark account is not approved to send yet; while approval is pending it sends only to the sender's own domain. |
 | `HTTP 422`, another error number | Usually the sender: `MAIL_FROM_ADDRESS` is not verified in this Postmark account. Postmark's API documentation lists every number. |
+| `HTTP 403, Postmark error 1480` | Postmark's IP allowlist: the server, or the account, accepts API sends only from listed address ranges, and the worker's outbound address is not one of them. Retrying does not help. See below. |
 | `HTTP 403`, no error number | The request was refused before it reached Postmark's API. This has been seen from Cloud Run's shared outbound addresses. See below. |
 
 Everything except 406 is tried three times, 2 and then 4 minutes apart, on the next sweeps.
+
+For error 1480 there are two ways out, both on the Postmark side first. Ranges set on a Postmark server replace the account's ranges for that server, and a server with no ranges under an account with none is unrestricted, so a Postmark server of this application's own, without ranges, accepts requests from anywhere. Otherwise the worker needs a fixed outbound address (below) and that address has to be added to the allowlist. Cloud Run's shared outbound addresses cannot be listed. Postmark documents that the allowlist covers API sends only and not its SMTP endpoint; sending by SMTP to get past a restriction someone set on purpose is their decision to make, not a default.
 
 If 403 keeps coming back, give the worker a fixed outbound address. These commands have not been tried on this project, and Cloud NAT and a reserved address are billed while they exist:
 

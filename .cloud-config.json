@@ -9,7 +9,31 @@
     "roles/aiplatform.user",
     "roles/bigquery.dataEditor",
     "roles/bigquery.jobUser",
-    "roles/secretmanager.admin"
+    "roles/secretmanager.admin",
+    "roles/run.developer",
+    "roles/cloudbuild.builds.editor",
+    "roles/serviceusage.serviceUsageConsumer",
+    "roles/artifactregistry.reader",
+    "roles/logging.viewer",
+    "roles/cloudscheduler.admin"
   ],
-  "created_at": "2026-04-10T05:39:11Z"
+  "created_at": "2026-04-10T05:39:11Z",
+  "resource_roles": [
+    {
+      "role": "roles/storage.admin",
+      "on": "bucket autoencoders-census_cloudbuild"
+    },
+    {
+      "role": "roles/iam.serviceAccountUser",
+      "on": "the runtime service accounts of the api and worker services"
+    },
+    {
+      "role": "roles/iam.serviceAccountUser",
+      "on": "service account ae-pubsub-pusher"
+    },
+    {
+      "role": "roles/iam.serviceAccountUser",
+      "on": "the Compute Engine default service account (runs Cloud Build builds)"
+    }
+  ]
 }
