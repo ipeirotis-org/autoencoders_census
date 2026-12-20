@@ -1,0 +1,46 @@
+{
+ "samples": [
+  {
+   "id": "yrbs-2017",
+   "title": "Youth Risk Behavior Survey 2017",
+   "topic": "Adolescent health behaviors",
+   "population": "U.S. high school students (CDC national sample)",
+   "citation": "Kann et al. (2018)",
+   "license": "Public domain (U.S. Government work)",
+   "rows": 14765,
+   "columns": 92,
+   "auc": 0.7326,
+   "baseRate": 0.0156,
+   "topRows": 25,
+   "topRowsFlagged": 2
+  },
+  {
+   "id": "ogrady-2019",
+   "title": "Moral foundations questionnaire",
+   "topic": "Moral foundations and prosocial behavior",
+   "population": "U.S. business undergraduates",
+   "citation": "O'Grady, Vandegrift, Wolek & Burr (2019)",
+   "license": "CC BY-NC 3.0",
+   "rows": 355,
+   "columns": 72,
+   "auc": 0.7045,
+   "baseRate": 0.0563,
+   "topRows": 25,
+   "topRowsFlagged": 1
+  },
+  {
+   "id": "buchanan-2018",
+   "title": "Low-quality responding on MTurk",
+   "topic": "Psychological scale with response-quality indicators",
+   "population": "Online adults (Amazon Mechanical Turk)",
+   "citation": "Buchanan & Scofield (2018)",
+   "license": "CC BY 4.0",
+   "rows": 1038,
+   "columns": 20,
+   "auc": 0.6518,
+   "baseRate": 0.0568,
+   "topRows": 25,
+   "topRowsFlagged": 5
+  }
+ ]
+}

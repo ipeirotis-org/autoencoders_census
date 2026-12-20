@@ -77,6 +77,8 @@ service-account.json
 !.cloud-config.json
 !.claude/settings.json
 !scripts/misq_revision/results/*.json
+# Pre-processed sample analyses served by the web UI (scripts/samples/build_samples.py)
+!frontend/public/samples/*.json
 
 # Cloud -- never commit plaintext credentials
 credentials.json

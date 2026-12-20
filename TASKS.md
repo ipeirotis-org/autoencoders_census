@@ -1,3 +1,4 @@
+
 # TASKS.md -- Product Launch for Survey Outlier Detection
 
 ## 1. Stabilize the Core Pipeline
@@ -69,6 +70,8 @@ Replaced the old "write `str(e)` to Firestore" path with structured error report
 
 ### ~~2.4 Add API authentication~~ DONE
 Full session-based authentication landed as part of the Phase 01 security foundation. `frontend/server/middleware/auth.ts` configures a Passport `LocalStrategy` (email + bcrypt-hashed password) backed by a Firestore `users` collection, with `requireAuth` middleware that returns 401 on unauthenticated requests. Sessions are signed with a `SESSION_SECRET` that envalid rejects at startup if shorter than 32 chars (`frontend/server/config/env.ts`) and stored in Firestore via `firestore-store` (`frontend/server/config/session.ts`). `requireAuth` is now applied to every mutating / data-bearing endpoint: `/api/upload`, `/api/jobs/upload-url`, `/api/jobs/start-job`, `/api/jobs/job-status/:id`, `/api/jobs/:id/export`, `DELETE /api/jobs/:id`, and `DELETE /api/jobs/:id/files`. Auth routes themselves (`/api/auth/signup`, `/login`, `/logout`, `/me`, `/request-reset`, `/reset-password`) are protected by an independent `authLimiter` rate limit. Test coverage in `frontend/server/__tests__/middleware/auth.test.ts`, `__tests__/routes/auth.test.ts`, and `__tests__/integration/security.test.ts`.
+
+**Superseded in part by Section 12.1:** the job endpoints (`upload-url`, `start-job`, `job-status`, `export`, the two `DELETE`s) no longer use `requireAuth`. They accept a signed-in user or an anonymous guest and enforce ownership per job; accounts are optional and only keep a history across browsers and devices.
 
 ### ~~2.5 Fix security issues in the upload/API pipeline~~ DONE
 All six bullets addressed by the Phase 01 security foundation plus this PR's multer fileFilter addition:
@@ -227,6 +230,8 @@ Create a short guide explaining: what kind of data to upload, what the outlier s
 
 ### 6.2 Add a sample dataset and walkthrough
 Include a small anonymized sample CSV in the repo (or a script to generate synthetic survey data) along with a step-by-step tutorial running the CLI pipeline and interpreting results.
+
+*Web UI half done in Section 12.3 (three pre-processed public datasets on the landing page). The CLI walkthrough is still open.*
 
 ### 6.3 Containerize the full stack
 Create a `docker-compose.yml` that runs the React frontend, Express API, and Python worker together. This enables one-command local deployment without needing three terminals.
@@ -700,7 +705,7 @@ Authoritative phased plan for taking the app public on GCP project `autoencoders
 | 1 | Hosting | **Consolidate on Cloud Run.** Delete Netlify. One Cloud Run service serves Express API + built React static assets; a second Cloud Run service runs the worker. |
 | 2 | Worker delivery | **Pub/Sub push subscription** → Cloud Run worker HTTPS endpoint, OIDC-authenticated. Scale to zero. Dead-letter topic for poison messages. |
 | 3 | Training modes | **Keep both `--mode=local` and `--mode=vertex`.** Users can pick; Vertex stays available for larger datasets. Artifact Registry + training container stay. |
-| 4 | Auth policy | **Open signup.** Email + password, no email verification, no CAPTCHA. Existing `authLimiter` (10 / 15 min / IP) is the only spam guard. Revisit if abused. |
+| 4 | Auth policy | **Open signup.** Email + password, no email verification, no CAPTCHA. Existing `authLimiter` (10 / 15 min / IP) is the only spam guard. Revisit if abused. *Since Section 12: an account is optional. Uploading and viewing results need no login; see 12.1 for the guest limits.* |
 | 5 | Domain | **Cloud Run `*.run.app` default URL for launch.** Custom domain is a later follow-up. |
 | 6 | Cloud Run sizing | API: `--cpu=1 --memory=512Mi --max-instances=3 --concurrency=40`. Worker: `--cpu=2 --memory=4Gi --max-instances=2 --concurrency=1 --timeout=3600`. |
 | 7 | Region | `us-central1` (matches existing GCS + Firestore). |
@@ -793,11 +798,102 @@ Each item keeps its original TASKS.md number; completing it updates the correspo
 | Phase | Title | Status | PR | DONE summary |
 |-------|-------|--------|----|-|
 | A | Repo & deploy hygiene | Not started | — | — |
-| B | Containerization | Not started | — | — |
-| C | Pub/Sub push refactor | Not started | — | — |
-| D | GCP infra bootstrap script | Not started | — | — |
-| E | Cloud Run deploy script | Not started | — | — |
+| B | Containerization | Partial (worker only) | `claude/cloud-run-worker` | `Dockerfile.worker` + `cloudbuild.worker.yaml` shipped (worker image); the web server image is `frontend/Dockerfile` (12.5). Vertex-trainer rename / unified `cloudbuild.yaml` still TODO. |
+| C | Pub/Sub push refactor | Partial (MVP) | `claude/cloud-run-worker` | `worker_http.py` exposes `POST /pubsub/push` + `GET /healthz` and reuses `worker.callback()` via a `PushMessage` adapter (no refactor of `callback()` itself). Auth is via Cloud Run `--no-allow-unauthenticated` + invoker IAM (platform-level OIDC), NOT in-app token verification. Dead-letter topic still TODO. |
+| D | GCP infra bootstrap script | Partial (manual) | `claude/cloud-run-worker` | Resources created by hand (not yet scripted): SAs `ae-worker` + `ae-pubsub-pusher` with roles; push sub `job-upload-topic-push` (OIDC) + pull sub `job-upload-topic-sub` (local dev); Pub/Sub agent tokenCreator on pusher. `scripts/deploy/bootstrap.sh`, IAM conditions, DLQ still TODO. **2026-12-19: both subscriptions were missing (see 12.5); recreate with `--expiration-period=never`, commands in `scripts/deploy/README.md`.** |
+| E | Cloud Run deploy script | Partial | `claude/cloud-run-worker`, 12.5 | `worker` service first deployed manually (sizing per table, private, scale-to-zero, SA `ae-worker`). `scripts/deploy/deploy.sh` now builds and rolls out both services, keeping their existing settings (12.5); it does not create services or set secrets. |
 | F | App-code launch blockers | Not started | — | — |
 | G | Docs + TASKS.md cleanup | Not started | — | — |
 
+**Worker automation MVP (branch `claude/cloud-run-worker`, 2026-06-21):** The worker now runs on Cloud Run, triggered by a Pub/Sub *push* subscription, scale-to-zero — no idle VM. Verified end-to-end over `aletheia.stern.nyu.edu` (28k-row job processed in the cloud, Mac off). This is a focused MVP that cuts across Phases B–E; the per-phase rows above list what is shipped vs. still TODO. Set the worker service env `WORKER_MODE=vertex` to dispatch heavy jobs to Vertex AI instead of running them in-container.
+
 When picking up this plan in a new session: read this section top-to-bottom, find the first phase whose status is not `DONE`, and continue from there.
+
+## 12. Open Access: Use the Demo Without an Account
+
+The web app used to put a login wall in front of everything. It now works the other way round: anyone can drop a CSV and get results, an account only adds a history that follows the user across sessions, browsers and devices, and the landing page shows pre-processed public datasets so a visitor can see what the output looks like before uploading anything. Nothing in this section has been deployed; 12.4 lists what the deployment has to set.
+
+### ~~12.1 Anonymous ("guest") uploads and results~~ DONE
+
+**Who owns a job.** `frontend/server/middleware/identity.ts` resolves every request to a *principal*: the signed-in user (`req.user.id`) or a guest (`req.session.guestId`, `guest-<uuid>`). The guest id is minted by `ensurePrincipal` only when a visitor requests an upload URL, so browsing the landing page or a sample never writes a session. A guest's session cookie lasts 7 days (`JOB_RETENTION_DAYS`). Storage paths (`uploads/<principalId>/...`), ownership checks and rate-limit keys work the same for both kinds.
+
+**Routes (`frontend/server/routes/jobs.ts`).** No job route uses `requireAuth` any more.
+- `POST /upload-url` and `POST /start-job` accept guests. `start-job` records `userId`, `ownerKind` (`user` | `guest`), the client's `fileName`, a random `shareToken`, and for guests an `expireAt` timestamp 7 days out. The file size is read from the uploaded object's GCS metadata, so a guest cannot declare a small file and upload a large one.
+- `GET /api/jobs` lists the caller's own jobs without their outlier rows (`toJobSummary`): an account sees its whole history, a guest sees what this browser started. The owner's jobs are read in full through `services/jobQueries.ts` `scanOwnedJobs()` (pages ordered by document id, summary fields only) and the newest 50 are picked in memory. A `limit` on the query itself would cut by document id and could hide a new upload from an owner with many jobs; ordering by `createdAt` in the query would need a composite index and misorders the string timestamps written by the legacy `/api/upload` route.
+- `GET /job-status/:id` and `GET /:id/export` allow the owner, or anyone presenting the job's share key as `?key=`. A link viewer gets a read-only view (`access: "link"`, no share key, no notification state). Everything that changes a job (cancel, delete, delete files, notify) is owner-only and answers 404 to everyone else, so job ids cannot be probed.
+- Guest jobs, and share-key access to any job, stop being readable 7 days after `createdAt` (`frontend/server/utils/jobAccess.ts`). `toPublicJob` builds responses from an allowlist of fields, so internal fields (`userId`, `shareToken`, `notifyEmail`, GCS paths) never reach a client.
+- `GET /api/auth/session` returns `{user|null, guest}` and never 401s, which lets the SPA ask "who am I" without an error path. `GET /api/config` exposes `{emailNotifications, retentionDays}`.
+
+**Signing in keeps guest work.** `frontend/server/services/guestJobs.ts` `claimGuestJobs()` runs on login and signup: the browser's guest jobs that are still inside the 7-day window are re-assigned to the account (all of them, in batches), their `expireAt` is removed, and the response reports `claimedJobs` so the UI can say how many were saved. Jobs already past the window stay with the guest and remain unavailable. If the move cannot finish at sign-in (a Firestore error, or more jobs than one scan reads), the guest id is kept on the new signed-in session as `pendingGuestClaim` and the move is finished by the next request to `/api/auth/session` or to any `/api/jobs` route (`resumeGuestClaim`, at most 10 attempts, and only for the account that signed in).
+
+**Abuse limits (`frontend/server/middleware/rateLimits.ts`).** Limiter keys are user id, then guest id, then IP. Because a guest can get a new id by clearing cookies, anonymous uploads also count against an IP-keyed ceiling (`GUEST_UPLOADS_PER_HOUR_PER_IP`, default 60; signed-in users are exempt). The client IP comes from `app.set("trust proxy", TRUST_PROXY_HOPS)`; see 12.4 for why that number has to match the real proxy chain. This also fixes a latent bug: the previous key generator passed the request object where `ipKeyGenerator` expects an IP string.
+
+**Client.** `App.tsx` has no auth gate. Routes: `/` (upload, your analyses, samples), `/job/:id` (progress and results; reads `?key=`), `/sample/:id`, `/signin` (optional; returns to `?next=`), and a 404. A guest's job URL carries the share key, so the address bar is itself the link to come back with; the results page also shows it in a copy box with its expiry date. `SiteLayout` offers "Sign in" and never requires it. `useCurrentUser` reads `/api/auth/session`; `useJobPolling` takes the share key and stops retrying on 400/401/403/404.
+
+**Results page.** `OutlierTable` now shows each flagged row's rank, its row number in the uploaded file (`row`, written by `worker.py` for both local paths and by the Chow-Liu path of `train/task.py`), the two answers that contributed most, and the full breakdown on expand.
+
+**Tests.** `frontend/server/__tests__/routes/openAccess.test.ts` (guest upload, ownership, share key, expiry, link-viewer serialization, notify), `__tests__/middleware/identity.test.ts`, `__tests__/services/guestJobs.test.ts`, updated `rateLimits.test.ts` and `jobsModelType.test.ts`; `tests/test_chow_liu_worker.py` asserts the row numbers.
+
+### ~~12.2 "Email me when it's ready"~~ DONE (ships switched off)
+
+A visitor with a running job can leave an address and close the tab. No account is created.
+
+- **API**: `POST /api/jobs/:id/notify` (owner only, 5 per hour) stores `notifyEmail`, `notifyState: "pending"` and `notifyRequestedAt` on the job. It answers 404 unless `EMAIL_NOTIFICATIONS_ENABLED=true`, and the UI hides the box when `/api/config` says the feature is off.
+- **Sending**: `notifications.py` is a small notifier thread started by `worker.py`. It reads every outstanding request on each pass (paged by document id, decision fields only, so requests still waiting for their job cannot crowd out ones that are ready), claims each one that needs action in a transaction (so two workers never send the same message), sends one plain-text + HTML message through Postmark or SMTP, and deletes the address from the job document whatever the outcome. Polling Firestore, instead of sending at the point of completion, covers both training modes: Vertex jobs finish inside the training container, where the worker never sees them. Failures retry up to 3 times with back-off; a request older than 24 hours, or for a canceled job, is closed without sending. The message text is fixed and contains nothing the uploader typed (not even the file name), so the form cannot be used to send arbitrary content to third parties.
+- **Configuration (worker)**: production sends through Postmark's HTTP API (owner decision, 2026-12-19): `POSTMARK_SERVER_TOKEN`, `MAIL_FROM_ADDRESS` (on a domain verified in Postmark), `MAIL_FROM_NAME` (`Aletheia`), `MAIL_STREAM` (`outbound`). Open and link tracking are off, so the results link, which carries the job's share key, is delivered as written. An address Postmark reports as inactive (error 406) is closed at once instead of retried; any other failure is retried as before. The stored and logged failure reason is the HTTP status and Postmark's error number only, never the provider's text, which can name the recipient. SMTP remains for other mail services and local testing: `SMTP_HOST`, `SMTP_PORT` (587; 465 with `SMTP_SECURITY=ssl`), `SMTP_SECURITY` (`starttls` | `ssl` | `none`), `SMTP_USERNAME`, `SMTP_PASSWORD`, `EMAIL_FROM`. Both use `APP_BASE_URL` (public origin used for the link) and `NOTIFY_POLL_SECONDS` (30); `MAIL_PROVIDER` (`postmark` | `smtp`) overrides the automatic choice (Postmark when its token is set). With none of them set the notifier stays off; a partial configuration is logged and the worker runs without it.
+- **Fix that this depended on**: the error path of `train/task.py` used a non-merging `set()`, which replaced the whole job document and dropped its owner, share key and pending notification. It now merges.
+- **Tests**: `tests/test_notifications.py` (97 tests: configuration, message, the state machine, claiming, retries, expiry, SMTP modes, and for Postmark the settings, the request, each kind of refusal and the two failure paths). The Postmark request was also sent through the real code path to Postmark's test token, which validates a request without delivering it.
+
+### ~~12.3 Pre-processed sample datasets~~ DONE (3 of the 9 benchmark datasets)
+
+`scripts/samples/build_samples.py` scores a public dataset with the same Chow-Liu code path an upload uses and writes static JSON to `frontend/public/samples/` (`index.json` plus one file per dataset; these are the only tracked `*.json` exceptions added to `.gitignore`). The landing page shows a card per dataset; `/sample/:id` shows how the scores line up with the survey's own attention check (base rate, share of flagged respondents among the least typical 10%, AUC, a decile chart with a table view) and the 25 least typical respondents with the answers that made each one stand out.
+
+A sample page republishes a short excerpt of row-level answers, so a dataset is published only if its source states a license that allows redistribution and its reference label is unambiguous. Published:
+
+| id | Dataset | License | Rows x questions | AUC vs. the survey's check |
+|---|---|---|---|---|
+| `yrbs-2017` | CDC Youth Risk Behavior Survey 2017 | Public domain | 14,765 x 92 | 0.73 |
+| `ogrady-2019` | O'Grady et al. (2019), moral foundations | CC BY-NC 3.0 | 355 x 72 | 0.70 |
+| `buchanan-2018` | Buchanan & Scofield (2018), MTurk response quality | CC BY 4.0 | 1,038 x 20 | 0.65 |
+
+These are the numbers this repository's loaders and Chow-Liu code produce today; they are not copied from any paper. Each sample page names its source, license and DOI.
+
+**Rebuilding**: `python scripts/samples/build_samples.py` (all published samples; needs their CSVs in `data/`) or `--only yrbs-2017` (one sample, catalog untouched; the YRBS CSV is tracked). `--all --dry-run` also scores the datasets on hold and prints a summary without writing. `tests/test_samples_build.py` checks the committed files against the catalog and the publication rule, and rebuilds the YRBS sample to catch drift between the scoring code and the committed result.
+
+### 12.4 Before and after deploying (OPEN)
+
+Deployment settings this work relies on:
+
+- **`TRUST_PROXY_HOPS`** (API, default 1): the number of proxies between the internet and the server. Cloud Run alone is 1; a load balancer in front makes it 2. Too low and every visitor shares one IP bucket (the guest ceiling then throttles everyone together); too high and a client can forge `X-Forwarded-For` to dodge the ceiling. Verify after deploy by checking the IP the server logs for a request from a known address.
+- **Sessions for guests**: guest identity lives in the session cookie, so `SESSION_SECRET` rotation or a session-store wipe disconnects guests from their jobs (their share links keep working).
+- **Firestore TTL (optional, recommended)**: guest jobs carry `expireAt` and become unreadable after 7 days, but the documents are only deleted if a TTL policy is enabled: `gcloud firestore fields ttls update expireAt --collection-group=jobs --enable-ttl`. Uploaded files are already removed by the bucket's 7-day lifecycle rule.
+- **Email**: Postmark. Put the server token in Secret Manager, set `MAIL_FROM_ADDRESS` and `APP_BASE_URL` on the worker, then `EMAIL_NOTIFICATIONS_ENABLED=true` on the API; the steps are in `scripts/deploy/README.md` ("Email notifications"). The sender must be on a domain verified in the Postmark account. Still to do, all by the owner: the token, the choice of sender address, and the first real message.
+- **Static samples**: the build copies `frontend/public/samples/` into the SPA output. Confirmed present in an image built from `frontend/Dockerfile`; `scripts/deploy/deploy.sh` requests one from the new revision before it gets traffic.
+- **How to deploy**: `scripts/deploy/deploy.sh` (see `scripts/deploy/README.md` and 12.5). Not yet run against the project: the repo's service account has no Cloud Run or Cloud Build role.
+
+Open follow-ups:
+
+- **Datasets on hold** (each has a `hold` reason in `SAMPLES`): Pennycook et al. (2020) is CC BY 4.0 but `load_pennycook_1` fails on the archived file (`KeyError: 'Fake1_RT_2_1'`) and does not filter to the condition the benchmark uses; Alvarez et al. (2019) is CC0 but respondents who failed the trap questions were routed past later blocks, so skip structure rather than answer consistency drives the score (see 9.11); Moss et al. (2023) and Mastroianni & Dana (2022) are public on OSF with no stated license; Uhalt (2020) is no longer public; Ivanov et al. (2021) has no public repository.
+- **Guests and the autoencoder method**: a guest can pick the autoencoder, which in `--mode=vertex` starts a paid Vertex AI job. The upload limits bound this (5 per 15 minutes per guest, 60 per hour per IP). If cost becomes a concern, restrict guests to Chow-Liu in `start-job`.
+- **Notifier needs a scheduled caller**: the push worker sends due emails at the end of each delivery and on `POST /notifications/sweep` (12.5). The second covers a job that finishes later on Vertex AI and a message left pending after a failed attempt, but only if something calls it. When email is switched on, create the Cloud Scheduler job in `scripts/deploy/README.md`; the Cloud Scheduler API was not enabled in the project on 2026-12-19.
+- **Sample label direction**: `LABEL_RULES["public_opinion"]` in `build_samples.py` marks `attention_1 == 1` as inattentive (94% of rows), following the older harness rule. The manuscript's own path treats 1 as the correct answer. The check is tracked in the paper repo's `TASKS.md` (item 1, with the Alvarez label); fix the rule here once it is confirmed, before that sample is published.
+- **Record shape**: the Vertex autoencoder path in `train/task.py` still writes flat outlier records (no `data` object, no contributions, no `row`). The UI reads them, but those jobs show less detail; write the same shape as `worker.py`.
+- **CSV export on Vertex**: `train/task.py` writes no histogram, expected answers or full export yet, so those jobs fall back to the listed rows.
+- **Signup spam**: unchanged from Section 11 (no CAPTCHA or verification); revisit together with guest abuse if either is observed.
+
+### ~~12.5 Bring the deployed branches into this tree~~ DONE
+
+The live site was built by hand in June from three branches that never reached `main`, on top of an April copy of it. Deploying `main` plus Section 12 alone would have had no web-server Dockerfile and no push worker, and would have removed features that are on the site today. They are merged here so that one commit describes what runs in production.
+
+- **`feat/cloud-run-deploy`** (web server packaging): `frontend/Dockerfile`, the SPA fallback route in the Express 5 form, and the content-security-policy entries for Google Fonts, direct uploads to Cloud Storage and the CSV-parsing web worker. Merged unchanged.
+- **PR #53** (push worker): `worker_http.py`, `Dockerfile.worker`, `cloudbuild.worker.yaml`, `.dockerignore`, `.gcloudignore`. Two changes on top: `.gcloudignore` now includes `.gitignore`, so a gitignored key file in a working tree is never uploaded as build context (open review finding on that PR); and the push handler sends due "email me" messages at the end of each delivery, because a scale-to-zero service has no process to run the polling thread from 12.2.
+- **PR #54** (results page): the Aletheia logo, the histogram of every row's score, the expected answer beside each contribution, and the full per-row CSV export. Conflicts with the Chow-Liu method (10.6) and with Section 12 were resolved as follows:
+  - The pages keep the Section 12 layout. The logo is in the shared header (`aletheia_mark.png`, cut from the full logo) and on the sign-in card. The histogram keeps its log-scaled bars and adds a dashed marker where the listed rows begin, a readout on hover and a table view.
+  - `worker.py`: `build_error_histogram`, `build_results_export` and `write_results_csv` are shared by both model paths. Chow-Liu jobs, now the default, get the same three features, with the tree's conditional mode (`CLTree.predict_most_likely`) as the expected answer.
+  - The export keeps every uploaded column, including the ones the model set aside such as respondent ids (open review finding on that PR), starts with the row's position in the file, and escapes strings only, so a negative number is no longer quoted and an empty cell is no longer written as `nan`.
+  - The API returns `errorHistogram` through the allowlist, serves the full export under the same owner-or-share-key rule as the short one, and builds the object name from the job id instead of trusting the stored path.
+- **`scripts/deploy/deploy.sh`** builds both images from a clean export of the current commit and rolls them out, holding the web server's new revision at no traffic until it answers on its own URL. `scripts/deploy/README.md` lists the permissions and the rollback commands.
+- **The push subscription was gone.** On 2026-12-19 the topic `job-upload-topic` had no subscription, neither `job-upload-topic-push` nor `job-upload-topic-sub`, so no upload could reach the worker. The likely cause is Pub/Sub's default: a subscription with no activity for 31 days is deleted unless it was created with `--expiration-period=never`. The deploy script now ends with a read-only check and prints the command that recreates the subscription; the README has both commands. **Still to do: recreate it** (needs `roles/iam.serviceAccountUser` on `ae-pubsub-pusher`).
+- **Review of the merged tree** (four findings in two rounds, all fixed): the push worker gained `POST /notifications/sweep`, so a scheduler can send due emails without waiting for the next upload; and a prediction column in the export now takes a free header (`"<column> (predicted 2)"`) when the upload already has a column called `"<column> (predicted)"`, instead of overwriting it. In the second round: decoding the autoencoder's predictions no longer fails a finished job when one column name starts another's (`q` and `q__extra`): `Table2Vector.tabularize_vector` selects each variable's exact one-hot block instead of matching on a prefix, and the worker treats decoded labels as optional detail (`decode_predictions`). And a guest-job claim that sign-in could not finish is carried on the signed-in session and finished by a later request (12.1).
+- **Tests**: `tests/test_results_export.py` (11), additions to `tests/test_chow_liu_worker.py` and `tests/test_worker_http.py`, and `frontend/server/__tests__/routes/openAccess.test.ts` (full export, histogram field).
+- **Checked locally**: the web-server image builds from a clean export and serves the pages, deep links, sample files and `/api/config` with no console error or blocked resource; the worker entry point starts from the same export. The worker image itself was not built locally (Docker Hub rate limit); Cloud Build will build it.

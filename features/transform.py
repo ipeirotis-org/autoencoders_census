@@ -228,8 +228,12 @@ class Table2Vector:
 
         for column in self.var_types["categorical"]:
             one_hot_encoder = self.one_hot_encoders[column]
+            # Exactly the columns _apply_transforms() created for this
+            # variable, in the encoder's category order. Matching on the
+            # "<column>__" prefix instead would also pick up the block of a
+            # variable whose name starts the same way ("q" and "q__extra").
             original_cols = [
-                col for col in df.columns if col.startswith(f"{column}{self.SEP}")
+                f"{column}{self.SEP}{cat}" for cat in one_hot_encoder.categories_[0]
             ]
             onehot_encoded = df[original_cols].values
 

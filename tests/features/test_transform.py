@@ -54,6 +54,19 @@ class TestDataTransformer(unittest.TestCase):
             self.vectorizer.proba_to_onehot(proba), expected_onehot
         )
 
+    def test_reverse_transform_when_one_column_name_starts_another(self):
+        """ "q" must not swallow the one-hot block of "q__extra"."""
+        data = pd.DataFrame({
+            "q__extra": ["x", "y", "y", "x"],
+            "q": ["a", "b", "a", "b"],
+            "q__extra__more": ["m", "m", "n", "n"],
+        })
+        vectorizer = Table2Vector({c: "categorical" for c in data.columns})
+
+        reversed_df = vectorizer.tabularize_vector(vectorizer.vectorize_table(data))
+
+        pd.testing.assert_frame_equal(reversed_df, data, check_like=True, check_dtype=False)
+
     def test_reverse_transform_dataframe(self):
         vector_df = self.vectorizer.vectorize_table(self.data)
         reversed_df = self.vectorizer.tabularize_vector(vector_df)

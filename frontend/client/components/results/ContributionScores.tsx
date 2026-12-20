@@ -1,63 +1,96 @@
-import { Progress } from "@/components/ui/progress";
+import { formatShare } from "@/utils/format";
 
-interface Contribution {
+export interface Contribution {
   column: string;
+  /** Share of this row's score that the column accounts for (0..100). */
   percentage: number;
+  /** The row's value in this column. */
+  value?: string;
+  /** Share of all rows with the same value in this column (0..1). */
+  share?: number;
+  /** The row's answer as the worker recorded it (uploads). */
+  actual?: string | number | null;
+  /** The answer the model expected from the row's other answers (uploads). */
+  predicted?: string | number | null;
+}
+
+function shown(value: string | number | null | undefined): string | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  return String(value);
 }
 
 interface ContributionScoresProps {
   contributions: Contribution[];
 }
 
-/**
- * Displays per-column contribution scores as horizontal bar chart.
- *
- * Per plan 04-05:
- * - Shows all columns sorted by contribution (already sorted from backend)
- * - Color-coded by contribution level (high=red/orange, medium=yellow, low=gray)
- * - Displays percentage with 1 decimal place
- *
- * Color thresholds (Claude's discretion):
- * - >20% = red (high contribution)
- * - >10% = orange (medium-high)
- * - >5% = yellow (medium)
- * - <=5% = gray (low contribution)
- */
-export function ContributionScores({ contributions }: ContributionScoresProps) {
-  return (
-    <div className="space-y-2 py-2">
-      <h4 className="text-sm font-semibold mb-3">Per-Column Contributions</h4>
-      <div className="space-y-2">
-        {contributions.map(({ column, percentage }) => (
-          <div key={column} className="space-y-1">
-            <div className="flex justify-between text-sm">
-              <span className="font-medium">{column}</span>
-              <span className="text-muted-foreground">{percentage.toFixed(1)}%</span>
-            </div>
-            <Progress
-              value={percentage}
-              // Color the *filled* indicator rather than the track; the
-              // Progress root's className only styles the background track,
-              // which left every bar looking the same regardless of
-              // contribution level.
-              indicatorClassName={getContributionColorClass(percentage)}
-            />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+function formatValue(value: string | number | null | undefined): string {
+  if (value === null || value === undefined || value === "") return "—";
+  return String(value);
 }
 
 /**
- * Returns color class based on contribution percentage threshold.
+ * Why a row was flagged: the columns that account for most of its score,
+ * with the answer the row gave and, when known, how common that answer is.
  *
- * Thresholds chosen to highlight high contributors while keeping
- * visual hierarchy clear for researchers.
+ * One hue throughout. The bar length carries the magnitude and the number
+ * beside it says the same thing, so nothing depends on color alone.
  */
-function getContributionColorClass(percentage: number): string {
-  if (percentage > 20) return "bg-red-500";      // High contribution
-  if (percentage > 10) return "bg-orange-500";   // Medium-high
-  if (percentage > 5) return "bg-yellow-500";    // Medium
-  return "bg-gray-400";                          // Low contribution
+export function ContributionScores({ contributions }: ContributionScoresProps) {
+  if (contributions.length === 0) {
+    return <p className="py-3 text-sm text-slate-500">No per-column breakdown was recorded for this row.</p>;
+  }
+  const largest = Math.max(...contributions.map((item) => item.percentage), 1);
+
+  return (
+    <div className="py-3">
+      <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
+        Answers that made this row stand out
+      </h4>
+      <ul className="space-y-2">
+        {contributions.map(({ column, percentage, value, share, actual, predicted }) => {
+          const answer = shown(value) ?? shown(actual);
+          const expected = shown(predicted);
+          return (
+            <li key={column} className="grid grid-cols-[minmax(0,1fr)_6rem] items-center gap-x-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+              <div className="min-w-0">
+                <p className="truncate text-sm text-slate-900" title={column}>
+                  <span className="font-medium">{column}</span>
+                  {answer !== undefined && (
+                    <>
+                      <span className="text-slate-400"> = </span>
+                      <span>{answer}</span>
+                    </>
+                  )}
+                </p>
+                {expected !== undefined && expected !== answer && (
+                  <p className="truncate text-xs text-slate-500" title={`Expected ${expected}`}>
+                    The model expected <span className="font-medium text-slate-700">{expected}</span>
+                  </p>
+                )}
+                {typeof share === "number" && (
+                  <p className="text-xs text-slate-500">
+                    {formatShare(share)} of respondents gave this answer
+                  </p>
+                )}
+              </div>
+              <div className="flex items-center gap-2" title={`${percentage.toFixed(1)}% of this row's score`}>
+                <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200" aria-hidden>
+                  <div
+                    className="h-full rounded-full bg-[#257de0]"
+                    style={{ width: `${Math.max(2, (percentage / largest) * 100)}%` }}
+                  />
+                </div>
+                <span className="w-11 shrink-0 text-right text-xs tabular-nums text-slate-600">
+                  {percentage.toFixed(1)}%
+                </span>
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">
+        Percentages are each column&apos;s share of this row&apos;s score.
+      </p>
+    </div>
+  );
 }

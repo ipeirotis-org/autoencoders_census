@@ -33,6 +33,15 @@ export interface JobStatus {
     | "canceled";
   stats?: any;
   outliers?: any[];
+  // Histogram of every row's reconstruction error (binned server-side by the
+  // worker). Powers the distribution chart on the results page. `binEdges`
+  // has one more entry than `counts` (numpy histogram convention).
+  errorHistogram?: {
+    binEdges: number[];
+    counts: number[];
+    totalRows: number;
+    outlierThreshold?: number;
+  } | null;
   // TASKS.md 2.3: structured error fields written by worker.mark_job_error.
   // `error` is the human-readable message; `errorCode` is a stable
   // machine-readable identifier (see utils/jobErrors.ts); `errorType`
@@ -50,6 +59,51 @@ export interface JobStatus {
   // dataset shape.
   modelPreset?: string;
   modelPresetRequested?: string;
+}
+
+/**
+ * A job as returned by `GET /api/jobs/job-status/:id`.
+ *
+ * `access` says how this viewer reached it: "owner" (their browser session
+ * or their account) or "link" (the address carried the job's share key).
+ * Owners can cancel, delete and ask for an email; link viewers can only
+ * read and download.
+ */
+export interface PublicJob extends JobStatus {
+  jobId: string;
+  access: "owner" | "link";
+  ownerKind: "guest" | "user";
+  fileName?: string;
+  fileSize?: number;
+  createdAt: string | null;
+  processedAt: string | null;
+  /** When this viewer loses access, or null if it is kept in an account. */
+  expiresAt: string | null;
+  /** Owner only: the key that makes the page address shareable. */
+  shareKey?: string;
+  /** Owner only: state of an "email me when it's ready" request. */
+  notifyState?: string | null;
+  filesExpired?: boolean;
+  stageProgress?: number;
+  overallProgress?: number;
+}
+
+/** One row of `GET /api/jobs` (the "your analyses" list). */
+export interface JobSummary {
+  jobId: string;
+  status: JobStatus["status"];
+  fileName: string | null;
+  fileSize: number | null;
+  modelType: string;
+  createdAt: string | null;
+  expiresAt: string | null;
+  filesExpired: boolean;
+}
+
+/** `GET /api/config`: feature switches the page needs before rendering. */
+export interface AppConfig {
+  emailNotifications: boolean;
+  retentionDays: number;
 }
 
 /**
@@ -140,9 +194,14 @@ async function startJob(
   jobId: string,
   gcsFileName: string,
   modelPreset?: string,
-  modelType?: string
+  modelType?: string,
+  fileName?: string
 ) {
   const body: Record<string, string> = { jobId, gcsFileName };
+  if (fileName) {
+    // Display name only; the storage path is `gcsFileName`.
+    body.fileName = fileName.slice(0, 255);
+  }
   if (modelType) {
     body.modelType = modelType;
   }
@@ -178,7 +237,7 @@ export async function uploadCsv(
   await uploadToGcs(url, file);
 
   // C. Start Job
-  await startJob(jobId, gcsFileName, modelPreset, modelType);
+  await startJob(jobId, gcsFileName, modelPreset, modelType, file.name);
 
   return { jobId };
 }
@@ -215,13 +274,72 @@ export async function fetchModelPresets(): Promise<ModelPresetInfo[]> {
   return presets;
 }
 
-// Poll Status
-export async function checkJobStatus(jobId: string): Promise<JobStatus> {
-  const res = await fetch(`${API_BASE}/api/jobs/job-status/${jobId}`, {
-    credentials: "include",
-  });
+function withKey(path: string, shareKey?: string | null): string {
+  return shareKey ? `${path}?key=${encodeURIComponent(shareKey)}` : path;
+}
+
+// Poll Status. `shareKey` is the `?key=` value from a shared link; without
+// it the request is authorized by the browser session or the account.
+export async function checkJobStatus(
+  jobId: string,
+  shareKey?: string | null
+): Promise<PublicJob> {
+  const res = await fetch(
+    withKey(`${API_BASE}/api/jobs/job-status/${encodeURIComponent(jobId)}`, shareKey),
+    { credentials: "include" }
+  );
   if (!res.ok) {
     throw new ApiError(await parseError(res, "Failed to check job status"), res.status);
   }
   return res.json();
+}
+
+/** Address of the CSV export for a job (a plain link, not a fetch). */
+export function exportUrl(jobId: string, shareKey?: string | null): string {
+  return withKey(`${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/export`, shareKey);
+}
+
+/**
+ * Analyses that belong to this browser (guest) or account. Returns an empty
+ * list on any failure: the list is a convenience, never a blocker.
+ */
+export async function listJobs(): Promise<JobSummary[]> {
+  try {
+    const res = await fetch(`${API_BASE}/api/jobs`, { credentials: "include" });
+    if (!res.ok) return [];
+    const data = await res.json();
+    return Array.isArray(data?.jobs) ? (data.jobs as JobSummary[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+const DEFAULT_CONFIG: AppConfig = { emailNotifications: false, retentionDays: 7 };
+
+export async function fetchConfig(): Promise<AppConfig> {
+  try {
+    const res = await fetch(`${API_BASE}/api/config`, { credentials: "include" });
+    if (!res.ok) return DEFAULT_CONFIG;
+    const data = await res.json();
+    return {
+      emailNotifications: data?.emailNotifications === true,
+      retentionDays:
+        typeof data?.retentionDays === "number" ? data.retentionDays : DEFAULT_CONFIG.retentionDays,
+    };
+  } catch {
+    return DEFAULT_CONFIG;
+  }
+}
+
+/** Ask to be emailed once when the job finishes. Owner only. */
+export async function requestNotify(jobId: string, email: string): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/jobs/${encodeURIComponent(jobId)}/notify`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    credentials: "include",
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    throw new ApiError(await parseError(res, "Could not save the email address"), res.status);
+  }
 }

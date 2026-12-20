@@ -16,6 +16,9 @@ jest.unstable_mockModule('../../config/gcp-clients', () => ({
       file: jest.fn(() => ({
         getSignedUrl: jest.fn(),
         delete: jest.fn(),
+        getMetadata: jest
+          .fn<(...args: any[]) => Promise<any>>()
+          .mockResolvedValue([{ size: '2048' }]),
       })),
     })),
   },
@@ -35,18 +38,16 @@ jest.unstable_mockModule('../../config/gcp-clients', () => ({
   },
 }));
 
-jest.unstable_mockModule('../../middleware/auth', () => ({
-  requireAuth: (req: any, _res: any, next: any) => {
-    req.user = { id: 'user-123', email: 'researcher@nyu.edu' };
-    next();
-  },
-}));
+const passThrough = (_req: any, _res: any, next: any) => next();
 
 jest.unstable_mockModule('../../middleware/rateLimits', () => ({
-  uploadLimiter: (_req: any, _res: any, next: any) => next(),
-  uploadUrlLimiter: (_req: any, _res: any, next: any) => next(),
-  pollLimiter: (_req: any, _res: any, next: any) => next(),
-  downloadLimiter: (_req: any, _res: any, next: any) => next(),
+  uploadLimiter: passThrough,
+  uploadUrlLimiter: passThrough,
+  pollLimiter: passThrough,
+  downloadLimiter: passThrough,
+  notifyLimiter: passThrough,
+  guestUploadUrlIpLimiter: passThrough,
+  guestStartJobIpLimiter: passThrough,
 }));
 
 jest.unstable_mockModule('../../services/vertexAi', () => ({
@@ -75,6 +76,11 @@ describe('Jobs presets & start-job modelType contract', () => {
     const { jobsRouter } = await import('../../routes/jobs');
     const app = express();
     app.use(express.json());
+    // Stand-in for Passport: the routes resolve the caller from req.user.
+    app.use((req: any, _res: any, next: any) => {
+      req.user = { id: 'user-123', email: 'researcher@nyu.edu' };
+      next();
+    });
     app.use('/api/jobs', jobsRouter);
     return app;
   }

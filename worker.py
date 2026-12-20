@@ -24,6 +24,13 @@ Required Environment Variables:
 Optional Environment Variables (Vertex AI mode only):
     - VERTEX_STAGING_BUCKET: GCS bucket for Vertex AI staging (default: gs://autoencoders-census-staging)
     - VERTEX_SERVICE_ACCOUNT: Service account for Vertex AI jobs (default: Compute Engine default)
+
+Optional Environment Variables (email notifications, see notifications.py):
+    - POSTMARK_SERVER_TOKEN, MAIL_FROM_ADDRESS, MAIL_FROM_NAME, MAIL_STREAM:
+      send the "your analysis is ready" message through Postmark
+    - SMTP_HOST, SMTP_PORT, SMTP_SECURITY, SMTP_USERNAME, SMTP_PASSWORD,
+      EMAIL_FROM: send it through an SMTP server instead
+    - APP_BASE_URL: public URL of the web app, used to build the results link
 """
 
 import argparse
@@ -50,6 +57,7 @@ from model.presets import (
     normalize_model_type,
     normalize_preset_name,
 )
+from notifications import start_notifier
 
 load_dotenv()
 
@@ -1080,6 +1088,165 @@ def _safe_float(value, default=0.0):
         return default
 
 
+def _display_value(value, default="missing"):
+    """Convert a cell value to a display string for the results UI.
+
+    Maps None / NaN to ``default`` so the frontend never renders "nan" or
+    "None" when showing a row's actual-vs-predicted reconstruction.
+    """
+    if value is None:
+        return default
+    try:
+        if isinstance(value, float) and np.isnan(value):
+            return default
+    except (TypeError, ValueError):
+        pass
+    return str(value)
+
+
+def _csv_safe(value):
+    """Escape values a spreadsheet could execute as a formula.
+
+    Mirrors the Node sanitizer (frontend/server/utils/csvSanitization.ts):
+    prefix a single quote when a cell/header starts with a character that
+    triggers formula evaluation. Used for the downloadable results CSV the
+    worker writes to GCS so the export route can stream it as-is.
+
+    Like that sanitizer, only strings are touched: numbers (a negative
+    value included) and missing cells pass through unchanged.
+    """
+    if not isinstance(value, str):
+        return value
+    if value[:1] in ("=", "+", "-", "@", "\t", "\r", "\n"):
+        return "'" + value
+    return value
+
+
+RESULTS_HISTOGRAM_BINS = 40
+
+
+def build_error_histogram(scores, flagged_scores=None, bins=RESULTS_HISTOGRAM_BINS):
+    """Bin every row's score for the distribution chart on the results page.
+
+    Binning happens here, instead of shipping one float per row, so the job
+    document stays small. Returns ``None`` when no score is finite.
+
+    ``flagged_scores`` are the scores of the rows listed on the results page;
+    their minimum is stored as ``outlierThreshold`` so the chart can mark
+    where the listed rows begin.
+    """
+    values = np.asarray(scores, dtype=float)
+    finite = values[np.isfinite(values)]
+    if finite.size == 0:
+        return None
+    counts, edges = np.histogram(finite, bins=bins)
+    histogram = {
+        'binEdges': [float(e) for e in edges],
+        'counts': [int(c) for c in counts],
+        'totalRows': int(finite.size),
+    }
+    if flagged_scores is not None and len(flagged_scores) > 0:
+        histogram['outlierThreshold'] = _safe_float(np.min(flagged_scores))
+    return histogram
+
+
+def results_csv_path_for(job_id):
+    """Object name of a job's full per-row export. The API streams exactly
+    this name, so keep the two in step (frontend/server/routes/jobs.ts)."""
+    return f"results/{job_id}.csv"
+
+
+def build_results_export(df, predicted_df, score_column='reconstruction_error'):
+    """Build the downloadable table: every uploaded row, most anomalous first.
+
+    Each uploaded column is kept, including the ones the model did not use
+    (respondent ids, free text), so a row can be matched back to the source
+    file. A column the model did use is followed by ``"<column> (predicted)"``
+    holding the value the model expected. The first column is the row's
+    1-based position in the uploaded file.
+
+    Uploaded columns always keep their own header. A header this function
+    adds gives way when the upload already uses it: the row column becomes
+    ``row_in_file`` and a prediction column becomes
+    ``"<column> (predicted 2)"``, so no uploaded column is overwritten.
+
+    Headers and cells are escaped against spreadsheet formula injection,
+    because the API streams the file as written.
+    """
+    source_columns = [c for c in df.columns if c != score_column]
+    taken = set(source_columns) | {score_column}
+
+    row_header = 'row'
+    while row_header in taken:
+        row_header += '_in_file'
+    taken.add(row_header)
+
+    columns = {row_header: pd.Series(np.arange(1, len(df) + 1), index=df.index)}
+    for col in source_columns:
+        columns[col] = df[col]
+        if predicted_df is not None and col in predicted_df.columns:
+            header = f"{col} (predicted)"
+            attempt = 2
+            while header in taken:
+                header = f"{col} (predicted {attempt})"
+                attempt += 1
+            taken.add(header)
+            columns[header] = predicted_df[col]
+    columns[score_column] = df[score_column]
+    export = pd.DataFrame(columns, index=df.index)
+    # Same sort call as the list on the results page, so tied rows come out
+    # in the same order in both.
+    export = export.sort_values(by=score_column, ascending=False)
+    return export.rename(columns=_csv_safe).map(_csv_safe)
+
+
+def decode_predictions(vectorizer, predictions, columns, index, job_id=None):
+    """Turn reconstructions back into category labels, or None if that fails.
+
+    The labels only add detail to results that are already computed ("the
+    model expected X" beside a contribution, the predicted columns of the
+    export), so a decoding problem is logged and must not fail the job.
+    """
+    try:
+        return vectorizer.tabularize_vector(
+            pd.DataFrame(predictions, columns=columns, index=index)
+        )
+    except Exception as decode_err:
+        logger.warning(
+            f"Could not decode predictions for job {job_id}: {decode_err}"
+        )
+        return None
+
+
+def predicted_value(decoded, idx, column):
+    """The decoded prediction for one cell, or None when there is none."""
+    if decoded is None or column not in decoded.columns:
+        return None
+    return decoded.at[idx, column]
+
+
+def write_results_csv(bucket, job_id, df, predicted_df):
+    """Write the full per-row export to GCS and return its object name.
+
+    Best effort: the results shown on the page are already computed, so a
+    failure here is logged and reported as ``None`` instead of failing the
+    job. The API then falls back to exporting the listed rows only.
+    """
+    try:
+        export = build_results_export(df, predicted_df)
+        path = results_csv_path_for(job_id)
+        bucket.blob(path).upload_from_string(
+            export.to_csv(index=False),
+            content_type='text/csv',
+        )
+        return path
+    except Exception as csv_err:
+        logger.warning(
+            f"Could not write full results CSV for job {job_id}: {csv_err}"
+        )
+        return None
+
+
 def process_upload_local(
     job_id,
     bucket_name,
@@ -1511,9 +1678,25 @@ def process_upload_local(
                 top_outliers = df.sort_values(
                     by='reconstruction_error', ascending=False
                 ).head(100)
+
+                error_histogram = build_error_histogram(
+                    anomaly_scores, top_outliers['reconstruction_error']
+                )
+
                 top_outliers = top_outliers.replace(
                     [np.inf, -np.inf], 0
                 ).fillna("missing")
+
+                # What the tree expected in each cell given the row's other
+                # answers, so a contribution can show "answered X, expected Y".
+                predicted_df = None
+                try:
+                    predicted_df = cl_model.predict_most_likely(process_df)
+                    predicted_df.index = df.index
+                except Exception as predict_err:
+                    logger.warning(
+                        f"Could not compute expected answers for job {job_id}: {predict_err}"
+                    )
 
                 top_positions = df.index.get_indexer(top_outliers.index)
                 outliers_data = []
@@ -1527,18 +1710,34 @@ def process_upload_local(
                     row_dict['reconstruction_error'] = score
                     outliers_data.append({
                         'data': row_dict,
+                        # 1-based position in the uploaded file (header
+                        # excluded), so the results page can say "Row N".
+                        'row': int(pos) + 1,
                         'reconstruction_error': score,
                         'contributions': [
-                            {'column': col, 'percentage': float(pct)}
+                            {
+                                'column': col,
+                                'percentage': float(pct),
+                                'actual': _display_value(row_dict.get(col)),
+                                'predicted': _display_value(
+                                    predicted_df.iloc[pos][col]
+                                    if predicted_df is not None
+                                    and col in predicted_df.columns else None
+                                ),
+                            }
                             for col, pct in capped_contribs
                         ],
                     })
+
+                results_csv_path = write_results_csv(bucket, job_id, df, predicted_df)
 
                 transaction = db.transaction()
                 update_job_status(transaction, job_ref, JobStatus.COMPLETE, {
                     'stats': stats,
                     'outliers': outliers_data,
                     'modelType': MODEL_TYPE_CHOW_LIU,
+                    'errorHistogram': error_histogram,
+                    'resultsCsvPath': results_csv_path,
                     'processedAt': firestore.SERVER_TIMESTAMP,
                 })
                 logger.info(
@@ -1722,10 +1921,30 @@ def process_upload_local(
             # 9. Get top outliers and compute per-column contributions.
             # Phase 4: reuse batch predictions, cap contributions, separate data/metadata.
             top_outliers = df.sort_values(by='reconstruction_error', ascending=False).head(100)
+
+            # 8b. Histogram of every row's reconstruction error, so the results
+            # page can show the whole distribution and where the listed rows
+            # begin. Taken before the inf/NaN scrub below so the threshold is
+            # the real ranking boundary.
+            error_histogram = build_error_histogram(
+                reconstruction_error, top_outliers['reconstruction_error']
+            )
+
             top_outliers = top_outliers.replace([np.inf, -np.inf], 0).fillna("missing")
 
             predictions_np = reconstruction if isinstance(reconstruction, np.ndarray) else np.array(reconstruction)
             vectorized_np = vectorized_df.to_numpy()
+
+            # Decode the model's reconstruction for the flagged rows back to
+            # human-readable category labels, so each contribution can show
+            # "actual value -> what the model predicted instead" (the mismatch
+            # that drove the error). tabularize_vector argmaxes each softmax
+            # block and inverse-transforms it.
+            top_index = list(top_outliers.index)
+            decoded_predictions = decode_predictions(
+                vectorizer, predictions_np[top_index], vectorized_df.columns,
+                top_index, job_id,
+            )
 
             outliers_data = []
             for idx, row in top_outliers.iterrows():
@@ -1742,13 +1961,41 @@ def process_upload_local(
                 row_dict = row.to_dict()
                 outlier_record = {
                     'data': row_dict,
+                    # 1-based position in the uploaded file (header excluded).
+                    'row': int(idx) + 1,
                     'reconstruction_error': _safe_float(row_dict.get('reconstruction_error', 0)),
                     'contributions': [
-                        {'column': col, 'percentage': float(pct)}
+                        {
+                            'column': col,
+                            'percentage': float(pct),
+                            'actual': _display_value(row_dict.get(col)),
+                            'predicted': _display_value(
+                                predicted_value(decoded_predictions, idx, col)
+                            ),
+                        }
                         for col, pct in capped_contribs
                     ],
                 }
                 outliers_data.append(outlier_record)
+
+            # 9b. Full per-row export (every row, each modelled column next to
+            # the value the model reconstructed for it). The download button
+            # streams this file.
+            # Without decoded predictions the export is still written, just
+            # without its "(predicted)" columns.
+            results_csv_path = None
+            try:
+                decoded_all = decode_predictions(
+                    vectorizer, predictions_np, vectorized_df.columns,
+                    vectorized_df.index, job_id,
+                )
+                if decoded_all is not None:
+                    decoded_all.index = df.index
+                results_csv_path = write_results_csv(bucket, job_id, df, decoded_all)
+            except Exception as csv_err:
+                logger.warning(
+                    f"Could not write the results CSV of job {job_id}: {csv_err}"
+                )
 
             # 10. Save to Firestore with transactional status update (WORK-07)
             transaction = db.transaction()
@@ -1756,6 +2003,8 @@ def process_upload_local(
                 'stats': stats,
                 'outliers': outliers_data,
                 'modelType': resolved_model_type,
+                'errorHistogram': error_histogram,
+                'resultsCsvPath': results_csv_path,
                 'processedAt': firestore.SERVER_TIMESTAMP
             })
 
@@ -2373,6 +2622,12 @@ if __name__ == "__main__":
 
     # Fail fast if required env vars are missing
     validate_environment()
+
+    # "Email me when it's ready": a background thread watches Firestore for
+    # finished jobs with a pending notification request. It is a no-op
+    # unless mail is configured (see notifications.py), and it covers both
+    # modes because in vertex mode this process never sees a job finish.
+    start_notifier(db)
 
     subscriber = pubsub_v1.SubscriberClient()
     subscription_path = subscriber.subscription_path(PROJECT_ID, SUBSCRIPTION_ID)

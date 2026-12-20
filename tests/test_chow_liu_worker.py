@@ -19,6 +19,7 @@ Verifies:
 from __future__ import annotations
 
 import inspect
+import io
 import json
 import sys
 from pathlib import Path
@@ -150,6 +151,13 @@ class TestChowLiuLocalWorker:
         top_ids = {o["data"]["row_id"] for o in outliers[:15]}
         assert all(f"outlier_{i}" in top_ids for i in range(10))
 
+        # Each record carries its 1-based row in the uploaded file: the 120
+        # clean rows come first, then the 10 injected ones.
+        for rec in outliers:
+            kind, number = rec["data"]["row_id"].split("_")
+            expected = int(number) + 1 + (120 if kind == "outlier" else 0)
+            assert rec["row"] == expected
+
         # Per-column contributions exist, are sorted descending, and sum to ~100%
         for rec in outliers[:10]:
             contribs = rec["contributions"]
@@ -157,6 +165,71 @@ class TestChowLiuLocalWorker:
             pcts = [c["percentage"] for c in contribs]
             assert pcts == sorted(pcts, reverse=True)
             assert abs(sum(pcts) - 100.0) < 1e-4
+
+        # Each contribution says what the row answered and what the tree
+        # expected from the row's other answers. The injected rows answer
+        # q1="a" with the "b" pattern everywhere else, so at least one
+        # expected value differs from the answer.
+        for rec in outliers[:10]:
+            for contrib in rec["contributions"]:
+                assert contrib["actual"] == rec["data"][contrib["column"]]
+                assert isinstance(contrib["predicted"], str) and contrib["predicted"]
+            assert any(c["actual"] != c["predicted"] for c in rec["contributions"])
+
+        # The distribution of every row's score, with the lowest listed score
+        # as the threshold.
+        histogram = state["errorHistogram"]
+        assert histogram["totalRows"] == 130
+        assert sum(histogram["counts"]) == 130
+        assert len(histogram["binEdges"]) == len(histogram["counts"]) + 1
+        assert histogram["outlierThreshold"] == scores[-1]
+
+        # The full export: one line per uploaded row, most anomalous first,
+        # with the id column the model dropped and the expected answers.
+        assert state["resultsCsvPath"] == "results/cl-job-1.csv"
+        bucket = mock_storage.bucket.return_value
+        assert any(call.args == ("results/cl-job-1.csv",) for call in bucket.blob.call_args_list)
+        upload = bucket.blob.return_value.upload_from_string
+        assert upload.call_args.kwargs["content_type"] == "text/csv"
+        export = pd.read_csv(io.StringIO(upload.call_args.args[0]))
+        assert list(export.columns) == [
+            "row", "row_id",
+            "q1", "q1 (predicted)", "q2", "q2 (predicted)",
+            "q3", "q3 (predicted)", "q4", "q4 (predicted)",
+            "reconstruction_error",
+        ]
+        assert len(export) == 130
+        assert export["reconstruction_error"].is_monotonic_decreasing
+        assert sorted(export["row"]) == list(range(1, 131))
+        first = export.iloc[0]
+        assert first["row_id"] == outliers[0]["data"]["row_id"]
+        assert first["row"] == outliers[0]["row"]
+
+    def test_process_upload_local_chow_liu_survives_a_failed_export(self):
+        """The export is best effort: a storage failure must not fail the job."""
+        import worker
+
+        csv_bytes = _make_survey_csv_bytes()
+        mock_db, _job_ref, state, transitions = _make_mock_firestore_harness("cl-job-2")
+        mock_storage = _make_mock_storage(csv_bytes)
+        mock_storage.bucket.return_value.blob.return_value.upload_from_string.side_effect = (
+            RuntimeError("bucket unavailable")
+        )
+
+        with patch.object(worker, "db", mock_db), \
+             patch.object(worker.storage, "Client", return_value=mock_storage), \
+             patch.object(worker, "is_job_canceled", return_value=False):
+            msg = MagicMock()
+            msg.message_id = "msg-cl-2"
+            worker.process_upload_local(
+                "cl-job-2", "test-bucket", "uploads/u1/survey.csv", msg,
+                model_type="chow_liu",
+            )
+
+        assert transitions[-1] == "complete"
+        assert state["resultsCsvPath"] is None
+        assert len(state["outliers"]) == 100
+        assert state["errorHistogram"]["totalRows"] == 130
 
     def test_process_upload_local_chow_liu_honors_cancellation(self):
         import worker

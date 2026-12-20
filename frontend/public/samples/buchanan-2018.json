@@ -1,0 +1,1295 @@
+{
+ "id": "buchanan-2018",
+ "title": "Low-quality responding on MTurk",
+ "topic": "Psychological scale with response-quality indicators",
+ "population": "Online adults (Amazon Mechanical Turk)",
+ "citation": "Buchanan & Scofield (2018)",
+ "reference": "Buchanan, E. M., & Scofield, J. E. (2018). Methods to detect low quality data and its implication for psychological research. Behavior Research Methods, 50, 2586-2596.",
+ "doi": "10.3758/s13428-018-1035-6",
+ "sourceLabel": "OSF",
+ "sourceUrl": "https://osf.io/x6t8a/",
+ "license": "CC BY 4.0",
+ "licenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+ "note": "",
+ "modelType": "chow_liu",
+ "stats": {
+  "total_rows": 1038,
+  "analyzed_columns": 20,
+  "columns": [
+   {
+    "name": "Q6_1",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_2",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_3",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_4",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_5",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_6",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_7",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_8",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_9",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_10",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_11",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_12",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_13",
+    "unique_values": 8
+   },
+   {
+    "name": "Q6_14",
+    "unique_values": 8
+   },
+   {
+    "name": "Q2_time_diff_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "Q2_submit_diff_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "Q4_time_diff_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "Q4_submit_diff_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "Q5_time_diff_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "Q5_submit_diff_cat",
+    "unique_values": 4
+   }
+  ]
+ },
+ "validation": {
+  "check": "One item told respondents which answer to pick. The reference label marks respondents who picked anything else.",
+  "flagged": 59,
+  "baseRate": 0.0568,
+  "auc": 0.6518,
+  "precisionAt": [
+   {
+    "k": 25,
+    "flagged": 5,
+    "precision": 0.2,
+    "lift": 3.52
+   },
+   {
+    "k": 50,
+    "flagged": 10,
+    "precision": 0.2,
+    "lift": 3.52
+   },
+   {
+    "k": 100,
+    "flagged": 17,
+    "precision": 0.17,
+    "lift": 2.99
+   }
+  ],
+  "captured": [
+   {
+    "fraction": 0.1,
+    "respondents": 104,
+    "flagged": 18,
+    "share": 0.3051
+   },
+   {
+    "fraction": 0.2,
+    "respondents": 208,
+    "flagged": 20,
+    "share": 0.339
+   }
+  ],
+  "deciles": [
+   {
+    "decile": 1,
+    "respondents": 104,
+    "rate": 0.1731
+   },
+   {
+    "decile": 2,
+    "respondents": 104,
+    "rate": 0.0192
+   },
+   {
+    "decile": 3,
+    "respondents": 104,
+    "rate": 0.0673
+   },
+   {
+    "decile": 4,
+    "respondents": 104,
+    "rate": 0.0288
+   },
+   {
+    "decile": 5,
+    "respondents": 104,
+    "rate": 0.0962
+   },
+   {
+    "decile": 6,
+    "respondents": 104,
+    "rate": 0.0865
+   },
+   {
+    "decile": 7,
+    "respondents": 104,
+    "rate": 0.0096
+   },
+   {
+    "decile": 8,
+    "respondents": 104,
+    "rate": 0.0481
+   },
+   {
+    "decile": 9,
+    "respondents": 103,
+    "rate": 0.0291
+   },
+   {
+    "decile": 10,
+    "respondents": 103,
+    "rate": 0.0097
+   }
+  ]
+ },
+ "outliers": [
+  {
+   "rank": 1,
+   "row": 29,
+   "reconstruction_error": 2.2011,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_4",
+     "percentage": 11.08,
+     "value": "1",
+     "share": 0.0212
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 9.11,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 9.0,
+     "value": "1",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 7.92,
+     "value": "2",
+     "share": 0.0125
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 6.81,
+     "value": "7",
+     "share": 0.1609
+    },
+    {
+     "column": "Q6_2",
+     "percentage": 6.66,
+     "value": "3",
+     "share": 0.0501
+    }
+   ]
+  },
+  {
+   "rank": 2,
+   "row": 789,
+   "reconstruction_error": 2.0778,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_1",
+     "percentage": 10.18,
+     "value": "4",
+     "share": 0.0665
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 10.18,
+     "value": "3",
+     "share": 0.0328
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 10.18,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 9.49,
+     "value": "4",
+     "share": 0.1137
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 8.7,
+     "value": "2",
+     "share": 0.0337
+    },
+    {
+     "column": "Q6_2",
+     "percentage": 8.41,
+     "value": "4",
+     "share": 0.1137
+    }
+   ]
+  },
+  {
+   "rank": 3,
+   "row": 185,
+   "reconstruction_error": 2.0157,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_2",
+     "percentage": 12.61,
+     "value": "1",
+     "share": 0.0212
+    },
+    {
+     "column": "Q6_6",
+     "percentage": 12.61,
+     "value": "1",
+     "share": 0.0106
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 11.61,
+     "value": "1",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 10.01,
+     "value": "1",
+     "share": 0.0087
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 7.73,
+     "value": "1",
+     "share": 0.0183
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 6.55,
+     "value": "5",
+     "share": 0.2486
+    }
+   ]
+  },
+  {
+   "rank": 4,
+   "row": 1038,
+   "reconstruction_error": 1.9573,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_9",
+     "percentage": 10.96,
+     "value": "2",
+     "share": 0.0125
+    },
+    {
+     "column": "Q4_submit_diff_cat",
+     "percentage": 10.49,
+     "value": "top-extreme",
+     "share": 0.0154
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 10.19,
+     "value": "1",
+     "share": 0.0212
+    },
+    {
+     "column": "Q4_time_diff_cat",
+     "percentage": 9.89,
+     "value": "low",
+     "share": 0.0356
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 9.46,
+     "value": "1",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 6.53,
+     "value": "7",
+     "share": 0.2399
+    }
+   ]
+  },
+  {
+   "rank": 5,
+   "row": 484,
+   "reconstruction_error": 1.9004,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_3",
+     "percentage": 11.9,
+     "value": "1",
+     "share": 0.0145
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 11.54,
+     "value": "1",
+     "share": 0.0116
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 11.54,
+     "value": "1",
+     "share": 0.0096
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 10.55,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q5_submit_diff_cat",
+     "percentage": 8.83,
+     "value": "top-extreme",
+     "share": 0.0337
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 5.78,
+     "value": "1",
+     "share": 0.0106
+    }
+   ]
+  },
+  {
+   "rank": 6,
+   "row": 19,
+   "reconstruction_error": 1.8976,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "Q6_6",
+     "percentage": 11.04,
+     "value": "4",
+     "share": 0.0857
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 10.63,
+     "value": "1",
+     "share": 0.0077
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 9.19,
+     "value": "1",
+     "share": 0.0116
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 8.8,
+     "value": "1",
+     "share": 0.0164
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 8.22,
+     "value": "1",
+     "share": 0.0183
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 8.22,
+     "value": "7",
+     "share": 0.1821
+    }
+   ]
+  },
+  {
+   "rank": 7,
+   "row": 761,
+   "reconstruction_error": 1.891,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_5",
+     "percentage": 12.98,
+     "value": "1",
+     "share": 0.0183
+    },
+    {
+     "column": "Q2_time_diff_cat",
+     "percentage": 10.84,
+     "value": "high",
+     "share": 0.0154
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 10.29,
+     "value": "7",
+     "share": 0.183
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 10.07,
+     "value": "2",
+     "share": 0.0193
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 8.03,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 7.39,
+     "value": "7",
+     "share": 0.2148
+    }
+   ]
+  },
+  {
+   "rank": 8,
+   "row": 1025,
+   "reconstruction_error": 1.8771,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q2_time_diff_cat",
+     "percentage": 11.47,
+     "value": "top-extreme",
+     "share": 0.0145
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 7.82,
+     "value": "7",
+     "share": 0.2572
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 7.41,
+     "value": "7",
+     "share": 0.2312
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 7.41,
+     "value": "7",
+     "share": 0.2447
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 7.05,
+     "value": "7",
+     "share": 0.2399
+    },
+    {
+     "column": "Q4_time_diff_cat",
+     "percentage": 7.03,
+     "value": "high",
+     "share": 0.0405
+    }
+   ]
+  },
+  {
+   "rank": 9,
+   "row": 868,
+   "reconstruction_error": 1.8564,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q4_submit_diff_cat",
+     "percentage": 11.06,
+     "value": "top-extreme",
+     "share": 0.0154
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 9.0,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 7.91,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 7.52,
+     "value": "7",
+     "share": 0.2148
+    },
+    {
+     "column": "Q4_time_diff_cat",
+     "percentage": 7.0,
+     "value": "low",
+     "share": 0.0356
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 6.81,
+     "value": "3",
+     "share": 0.0405
+    }
+   ]
+  },
+  {
+   "rank": 10,
+   "row": 1012,
+   "reconstruction_error": 1.8478,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q2_time_diff_cat",
+     "percentage": 11.09,
+     "value": "high",
+     "share": 0.0154
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 9.36,
+     "value": "7",
+     "share": 0.1609
+    },
+    {
+     "column": "Q4_time_diff_cat",
+     "percentage": 8.38,
+     "value": "high",
+     "share": 0.0405
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 8.22,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 7.86,
+     "value": "4",
+     "share": 0.1089
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 6.56,
+     "value": "7",
+     "share": 0.2312
+    }
+   ]
+  },
+  {
+   "rank": 11,
+   "row": 179,
+   "reconstruction_error": 1.8453,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_4",
+     "percentage": 13.78,
+     "value": "2",
+     "share": 0.025
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 12.2,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 11.06,
+     "value": "2",
+     "share": 0.0356
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 10.11,
+     "value": "4",
+     "share": 0.0915
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 7.87,
+     "value": "4",
+     "share": 0.1089
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 7.84,
+     "value": "7",
+     "share": 0.1628
+    }
+   ]
+  },
+  {
+   "rank": 12,
+   "row": 571,
+   "reconstruction_error": 1.8424,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q5_time_diff_cat",
+     "percentage": 13.0,
+     "value": "top-extreme",
+     "share": 0.0116
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 11.36,
+     "value": "2",
+     "share": 0.025
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 10.88,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 7.06,
+     "value": "4",
+     "share": 0.0925
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 7.04,
+     "value": "3",
+     "share": 0.0501
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 6.15,
+     "value": "3",
+     "share": 0.0636
+    }
+   ]
+  },
+  {
+   "rank": 13,
+   "row": 652,
+   "reconstruction_error": 1.8409,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "Q6_8",
+     "percentage": 11.91,
+     "value": "1",
+     "share": 0.0116
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 11.09,
+     "value": "1",
+     "share": 0.0145
+    },
+    {
+     "column": "Q4_time_diff_cat",
+     "percentage": 9.57,
+     "value": "low",
+     "share": 0.0356
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 9.08,
+     "value": "3",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 8.46,
+     "value": "7",
+     "share": 0.1628
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 7.36,
+     "value": "2",
+     "share": 0.0106
+    }
+   ]
+  },
+  {
+   "rank": 14,
+   "row": 48,
+   "reconstruction_error": 1.7932,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "Q6_3",
+     "percentage": 13.74,
+     "value": "missing",
+     "share": 0.0077
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 11.25,
+     "value": "missing",
+     "share": 0.0087
+    },
+    {
+     "column": "Q5_submit_diff_cat",
+     "percentage": 8.93,
+     "value": "high",
+     "share": 0.0395
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 7.38,
+     "value": "3",
+     "share": 0.0164
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 7.05,
+     "value": "3",
+     "share": 0.0328
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 7.05,
+     "value": "3",
+     "share": 0.0405
+    }
+   ]
+  },
+  {
+   "rank": 15,
+   "row": 936,
+   "reconstruction_error": 1.79,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "Q6_14",
+     "percentage": 12.48,
+     "value": "1",
+     "share": 0.0106
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 11.7,
+     "value": "3",
+     "share": 0.0578
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 9.77,
+     "value": "4",
+     "share": 0.105
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 8.16,
+     "value": "7",
+     "share": 0.183
+    },
+    {
+     "column": "Q6_6",
+     "percentage": 8.07,
+     "value": "5",
+     "share": 0.2235
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 6.43,
+     "value": "7",
+     "share": 0.2572
+    }
+   ]
+  },
+  {
+   "rank": 16,
+   "row": 26,
+   "reconstruction_error": 1.7581,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_14",
+     "percentage": 9.51,
+     "value": "3",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 8.85,
+     "value": "1",
+     "share": 0.0077
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 8.85,
+     "value": "1",
+     "share": 0.0231
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 7.51,
+     "value": "7",
+     "share": 0.1609
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 7.18,
+     "value": "7",
+     "share": 0.2148
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 6.88,
+     "value": "1",
+     "share": 0.0183
+    }
+   ]
+  },
+  {
+   "rank": 17,
+   "row": 41,
+   "reconstruction_error": 1.7559,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_10",
+     "percentage": 12.56,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 10.89,
+     "value": "3",
+     "share": 0.0405
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 10.54,
+     "value": "1",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 9.25,
+     "value": "4",
+     "share": 0.1021
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 8.48,
+     "value": "3",
+     "share": 0.0838
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 7.41,
+     "value": "7",
+     "share": 0.236
+    }
+   ]
+  },
+  {
+   "rank": 18,
+   "row": 302,
+   "reconstruction_error": 1.7418,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_6",
+     "percentage": 10.62,
+     "value": "2",
+     "share": 0.0154
+    },
+    {
+     "column": "Q5_submit_diff_cat",
+     "percentage": 9.64,
+     "value": "top-extreme",
+     "share": 0.0337
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 9.6,
+     "value": "3",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_2",
+     "percentage": 9.46,
+     "value": "2",
+     "share": 0.0337
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 6.09,
+     "value": "1",
+     "share": 0.0116
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 6.09,
+     "value": "3",
+     "share": 0.0501
+    }
+   ]
+  },
+  {
+   "rank": 19,
+   "row": 898,
+   "reconstruction_error": 1.7369,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_9",
+     "percentage": 12.35,
+     "value": "3",
+     "share": 0.0501
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 11.41,
+     "value": "1",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 10.74,
+     "value": "3",
+     "share": 0.0636
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 9.62,
+     "value": "3",
+     "share": 0.0347
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 7.8,
+     "value": "1",
+     "share": 0.0164
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 6.97,
+     "value": "1",
+     "share": 0.0183
+    }
+   ]
+  },
+  {
+   "rank": 20,
+   "row": 70,
+   "reconstruction_error": 1.7218,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_1",
+     "percentage": 12.24,
+     "value": "3",
+     "share": 0.0164
+    },
+    {
+     "column": "Q4_submit_diff_cat",
+     "percentage": 11.92,
+     "value": "top-extreme",
+     "share": 0.0154
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 10.14,
+     "value": "3",
+     "share": 0.0395
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 8.13,
+     "value": "3",
+     "share": 0.0578
+    },
+    {
+     "column": "Q6_6",
+     "percentage": 6.95,
+     "value": "4",
+     "share": 0.0857
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 6.49,
+     "value": "4",
+     "share": 0.0925
+    }
+   ]
+  },
+  {
+   "rank": 21,
+   "row": 759,
+   "reconstruction_error": 1.721,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "Q6_13",
+     "percentage": 14.77,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_6",
+     "percentage": 11.58,
+     "value": "3",
+     "share": 0.0356
+    },
+    {
+     "column": "Q6_5",
+     "percentage": 8.82,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_2",
+     "percentage": 8.73,
+     "value": "4",
+     "share": 0.1137
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 8.41,
+     "value": "4",
+     "share": 0.0665
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 7.21,
+     "value": "4",
+     "share": 0.1387
+    }
+   ]
+  },
+  {
+   "rank": 22,
+   "row": 731,
+   "reconstruction_error": 1.721,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_4",
+     "percentage": 12.16,
+     "value": "2",
+     "share": 0.025
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 10.15,
+     "value": "3",
+     "share": 0.0395
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 8.12,
+     "value": "7",
+     "share": 0.2148
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 7.81,
+     "value": "5",
+     "share": 0.2457
+    },
+    {
+     "column": "Q6_7",
+     "percentage": 7.42,
+     "value": "5",
+     "share": 0.236
+    },
+    {
+     "column": "Q6_12",
+     "percentage": 7.25,
+     "value": "5",
+     "share": 0.2187
+    }
+   ]
+  },
+  {
+   "rank": 23,
+   "row": 695,
+   "reconstruction_error": 1.7102,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_7",
+     "percentage": 9.65,
+     "value": "3",
+     "share": 0.0328
+    },
+    {
+     "column": "Q5_submit_diff_cat",
+     "percentage": 9.36,
+     "value": "high",
+     "share": 0.0395
+    },
+    {
+     "column": "Q6_11",
+     "percentage": 8.88,
+     "value": "2",
+     "share": 0.0299
+    },
+    {
+     "column": "Q6_2",
+     "percentage": 8.76,
+     "value": "4",
+     "share": 0.1137
+    },
+    {
+     "column": "Q6_13",
+     "percentage": 7.57,
+     "value": "5",
+     "share": 0.184
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 6.53,
+     "value": "4",
+     "share": 0.0925
+    }
+   ]
+  },
+  {
+   "rank": 24,
+   "row": 483,
+   "reconstruction_error": 1.7102,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_14",
+     "percentage": 13.07,
+     "value": "1",
+     "share": 0.0106
+    },
+    {
+     "column": "Q6_9",
+     "percentage": 8.17,
+     "value": "7",
+     "share": 0.2148
+    },
+    {
+     "column": "Q6_3",
+     "percentage": 7.94,
+     "value": "4",
+     "share": 0.1272
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 7.35,
+     "value": "1",
+     "share": 0.0212
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 6.73,
+     "value": "3",
+     "share": 0.0164
+    },
+    {
+     "column": "Q6_10",
+     "percentage": 6.73,
+     "value": "5",
+     "share": 0.2322
+    }
+   ]
+  },
+  {
+   "rank": 25,
+   "row": 867,
+   "reconstruction_error": 1.7081,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "Q6_9",
+     "percentage": 12.56,
+     "value": "2",
+     "share": 0.0125
+    },
+    {
+     "column": "Q6_14",
+     "percentage": 11.74,
+     "value": "2",
+     "share": 0.0173
+    },
+    {
+     "column": "Q6_4",
+     "percentage": 9.2,
+     "value": "2",
+     "share": 0.025
+    },
+    {
+     "column": "Q6_8",
+     "percentage": 8.5,
+     "value": "4",
+     "share": 0.1089
+    },
+    {
+     "column": "Q6_1",
+     "percentage": 7.62,
+     "value": "6",
+     "share": 0.3882
+    },
+    {
+     "column": "Q6_6",
+     "percentage": 6.6,
+     "value": "7",
+     "share": 0.2726
+    }
+   ]
+  }
+ ]
+}

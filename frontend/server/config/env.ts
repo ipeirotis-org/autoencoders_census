@@ -3,7 +3,7 @@
  * Validates required environment variables at startup and provides type-safe access
  */
 
-import { cleanEnv, str, port, makeValidator, EnvError } from 'envalid';
+import { cleanEnv, str, port, bool, num, makeValidator, EnvError } from 'envalid';
 
 /**
  * Validator for the session signing secret. Enforces a minimum length so that
@@ -54,5 +54,25 @@ export const env = cleanEnv(process.env, {
     default: 'development',
     choices: ['development', 'test', 'production'],
     desc: 'Node environment',
+  }),
+
+  // Open-access demo
+  EMAIL_NOTIFICATIONS_ENABLED: bool({
+    default: false,
+    desc:
+      'Offer "email me when it is ready" on running jobs. The API only records ' +
+      'the request; the Python worker sends the mail, so enable this only when ' +
+      'the worker has its mail settings and APP_BASE_URL configured (see notifications.py)',
+  }),
+  GUEST_UPLOADS_PER_HOUR_PER_IP: num({
+    default: 60,
+    desc: 'IP-keyed ceiling on anonymous uploads per hour (signed-in users exempt)',
+  }),
+  TRUST_PROXY_HOPS: num({
+    default: 1,
+    desc:
+      'Reverse-proxy hops in front of the server in production (Cloud Run alone = 1; ' +
+      'add one for each load balancer or proxy in front of it). Determines the ' +
+      'client IP used by the rate limiters',
   }),
 });

@@ -156,6 +156,7 @@ export const VALID_MODEL_TYPES = ['autoencoder', 'chow_liu'] as const;
  *   when present (TASKS.md 3.2)
  * - modelType is optional and must be one of VALID_MODEL_TYPES
  *   when present
+ * - fileName is optional display metadata (max 255 characters)
  */
 export const validateStartJob: (ValidationChain | typeof handleValidationErrors)[] = [
   body('jobId')
@@ -182,5 +183,33 @@ export const validateStartJob: (ValidationChain | typeof handleValidationErrors)
     .withMessage(
       `Model type must be one of: ${VALID_MODEL_TYPES.join(', ')}`
     ),
+  // Display-only metadata for the progress page and the "your analyses"
+  // list. The storage path never uses the name, and the size shown to the
+  // user is re-read from storage by the route.
+  body('fileName')
+    .optional({ nullable: true })
+    .isString()
+    .withMessage('File name must be a string')
+    .bail()
+    .isLength({ max: 255 })
+    .withMessage('File name too long'),
+  handleValidationErrors,
+];
+
+/**
+ * Validation chain for an email-notification request
+ * - Email must be a valid address (normalized like signup/login)
+ */
+export const validateNotifyRequest: (ValidationChain | typeof handleValidationErrors)[] = [
+  body('email')
+    .isString()
+    .withMessage('Invalid email')
+    .bail()
+    .isLength({ max: 254 })
+    .withMessage('Invalid email')
+    .bail()
+    .isEmail()
+    .withMessage('Invalid email')
+    .normalizeEmail(),
   handleValidationErrors,
 ];

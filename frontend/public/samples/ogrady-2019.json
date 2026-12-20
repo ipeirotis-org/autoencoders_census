@@ -1,0 +1,1503 @@
+{
+ "id": "ogrady-2019",
+ "title": "Moral foundations questionnaire",
+ "topic": "Moral foundations and prosocial behavior",
+ "population": "U.S. business undergraduates",
+ "citation": "O'Grady, Vandegrift, Wolek & Burr (2019)",
+ "reference": "O'Grady, T., Vandegrift, D., Wolek, M., & Burr, G. (2019). On the determinants of other-regarding behavior: Field tests of the moral foundations questionnaire. Journal of Research in Personality, 81, 224-237.",
+ "doi": "10.1016/j.jrp.2019.06.008",
+ "sourceLabel": "Mendeley Data",
+ "sourceUrl": "https://data.mendeley.com/datasets/sbmwmsynxk",
+ "license": "CC BY-NC 3.0",
+ "licenseUrl": "https://creativecommons.org/licenses/by-nc/3.0/",
+ "note": "",
+ "modelType": "chow_liu",
+ "stats": {
+  "total_rows": 355,
+  "analyzed_columns": 72,
+  "columns": [
+   {
+    "name": "return1_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "stamp1_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "mailed1_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "days_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "comply1_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "female_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "temp_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "clouds_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q1_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q2_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "q3_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q4_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q5_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q6_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q7_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q8_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q9_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "q10_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q11_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q12_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q13_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "q14_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q15_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q16_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q17_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q18_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "q19_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q20_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q21_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q22_cat",
+    "unique_values": 3
+   },
+   {
+    "name": "q23_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q24_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q25_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q26_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q27_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q28_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q29_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q30_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "q31_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "q32_cat",
+    "unique_values": 4
+   },
+   {
+    "name": "s1_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s2_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s3_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s4_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s5_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s6_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s7_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s8_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s9_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s10_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s11_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s12_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s13_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s14_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s15_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s16_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s17_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "s18_dum_cat",
+    "unique_values": 2
+   },
+   {
+    "name": "care_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "fairness_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "loyalty_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "authority_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "purity_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "individualizing_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "binding_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "care_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "fairness_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "loyalty_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "authority_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "purity_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "individualizing_std_cat",
+    "unique_values": 5
+   },
+   {
+    "name": "binding_std_cat",
+    "unique_values": 5
+   }
+  ]
+ },
+ "validation": {
+  "check": "The questionnaire embeds an attention item with one correct answer. The reference label marks respondents who got it wrong or skipped it.",
+  "flagged": 20,
+  "baseRate": 0.0563,
+  "auc": 0.7045,
+  "precisionAt": [
+   {
+    "k": 25,
+    "flagged": 1,
+    "precision": 0.04,
+    "lift": 0.71
+   },
+   {
+    "k": 50,
+    "flagged": 4,
+    "precision": 0.08,
+    "lift": 1.42
+   },
+   {
+    "k": 100,
+    "flagged": 13,
+    "precision": 0.13,
+    "lift": 2.31
+   }
+  ],
+  "captured": [
+   {
+    "fraction": 0.1,
+    "respondents": 36,
+    "flagged": 1,
+    "share": 0.05
+   },
+   {
+    "fraction": 0.2,
+    "respondents": 71,
+    "flagged": 7,
+    "share": 0.35
+   }
+  ],
+  "deciles": [
+   {
+    "decile": 1,
+    "respondents": 36,
+    "rate": 0.0278
+   },
+   {
+    "decile": 2,
+    "respondents": 36,
+    "rate": 0.1667
+   },
+   {
+    "decile": 3,
+    "respondents": 36,
+    "rate": 0.1944
+   },
+   {
+    "decile": 4,
+    "respondents": 36,
+    "rate": 0.0556
+   },
+   {
+    "decile": 5,
+    "respondents": 36,
+    "rate": 0.0278
+   },
+   {
+    "decile": 6,
+    "respondents": 35,
+    "rate": 0.0286
+   },
+   {
+    "decile": 7,
+    "respondents": 35,
+    "rate": 0.0
+   },
+   {
+    "decile": 8,
+    "respondents": 35,
+    "rate": 0.0286
+   },
+   {
+    "decile": 9,
+    "respondents": 35,
+    "rate": 0.0
+   },
+   {
+    "decile": 10,
+    "respondents": 35,
+    "rate": 0.0286
+   }
+  ]
+ },
+ "outliers": [
+  {
+   "rank": 1,
+   "row": 84,
+   "reconstruction_error": 0.9741,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q30_cat",
+     "percentage": 5.16,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q31_cat",
+     "percentage": 4.66,
+     "value": "bottom-extreme",
+     "share": 0.1296
+    },
+    {
+     "column": "q27_cat",
+     "percentage": 4.53,
+     "value": "bottom-extreme",
+     "share": 0.1493
+    },
+    {
+     "column": "q19_cat",
+     "percentage": 4.32,
+     "value": "bottom-extreme",
+     "share": 0.107
+    },
+    {
+     "column": "q23_cat",
+     "percentage": 4.25,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q24_cat",
+     "percentage": 4.08,
+     "value": "bottom-extreme",
+     "share": 0.0732
+    }
+   ]
+  },
+  {
+   "rank": 2,
+   "row": 129,
+   "reconstruction_error": 0.9477,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q27_cat",
+     "percentage": 6.03,
+     "value": "top-extreme",
+     "share": 0.0394
+    },
+    {
+     "column": "s6_dum_cat",
+     "percentage": 4.92,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q26_cat",
+     "percentage": 4.88,
+     "value": "top-extreme",
+     "share": 0.062
+    },
+    {
+     "column": "q4_cat",
+     "percentage": 4.35,
+     "value": "bottom-extreme",
+     "share": 0.0986
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 4.01,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q28_cat",
+     "percentage": 3.91,
+     "value": "bottom-extreme",
+     "share": 0.1296
+    }
+   ]
+  },
+  {
+   "rank": 3,
+   "row": 362,
+   "reconstruction_error": 0.9353,
+   "flagged_by_check": true,
+   "contributions": [
+    {
+     "column": "q5_cat",
+     "percentage": 5.3,
+     "value": "low",
+     "share": 0.169
+    },
+    {
+     "column": "q9_cat",
+     "percentage": 5.15,
+     "value": "bottom-extreme",
+     "share": 0.1268
+    },
+    {
+     "column": "q18_cat",
+     "percentage": 5.02,
+     "value": "bottom-extreme",
+     "share": 0.1239
+    },
+    {
+     "column": "q32_cat",
+     "percentage": 4.27,
+     "value": "low",
+     "share": 0.3775
+    },
+    {
+     "column": "q3_cat",
+     "percentage": 4.16,
+     "value": "top-extreme",
+     "share": 0.0451
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 4.09,
+     "value": "top-extreme",
+     "share": 0.062
+    }
+   ]
+  },
+  {
+   "rank": 4,
+   "row": 181,
+   "reconstruction_error": 0.9069,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q3_cat",
+     "percentage": 4.29,
+     "value": "low",
+     "share": 0.2338
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.29,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 4.19,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "s9_dum_cat",
+     "percentage": 4.18,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "individualizing_cat",
+     "percentage": 4.09,
+     "value": "low",
+     "share": 0.1183
+    },
+    {
+     "column": "q28_cat",
+     "percentage": 4.08,
+     "value": "bottom-extreme",
+     "share": 0.1296
+    }
+   ]
+  },
+  {
+   "rank": 5,
+   "row": 223,
+   "reconstruction_error": 0.8923,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q2_cat",
+     "percentage": 5.89,
+     "value": "bottom-extreme",
+     "share": 0.1549
+    },
+    {
+     "column": "q4_cat",
+     "percentage": 5.74,
+     "value": "bottom-extreme",
+     "share": 0.0986
+    },
+    {
+     "column": "q1_cat",
+     "percentage": 5.37,
+     "value": "bottom-extreme",
+     "share": 0.0676
+    },
+    {
+     "column": "q5_cat",
+     "percentage": 4.92,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q10_cat",
+     "percentage": 4.32,
+     "value": "top-extreme",
+     "share": 0.0254
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 4.29,
+     "value": "top-extreme",
+     "share": 0.062
+    }
+   ]
+  },
+  {
+   "rank": 6,
+   "row": 30,
+   "reconstruction_error": 0.8912,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q4_cat",
+     "percentage": 4.63,
+     "value": "bottom-extreme",
+     "share": 0.0986
+    },
+    {
+     "column": "q24_cat",
+     "percentage": 4.46,
+     "value": "bottom-extreme",
+     "share": 0.0732
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 4.15,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q18_cat",
+     "percentage": 4.07,
+     "value": "bottom-extreme",
+     "share": 0.1239
+    },
+    {
+     "column": "q31_cat",
+     "percentage": 3.62,
+     "value": "top-extreme",
+     "share": 0.1437
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 3.35,
+     "value": "low",
+     "share": 0.1155
+    }
+   ]
+  },
+  {
+   "rank": 7,
+   "row": 242,
+   "reconstruction_error": 0.8675,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q8_cat",
+     "percentage": 6.08,
+     "value": "bottom-extreme",
+     "share": 0.0845
+    },
+    {
+     "column": "q32_cat",
+     "percentage": 5.76,
+     "value": "top-extreme",
+     "share": 0.0592
+    },
+    {
+     "column": "q15_cat",
+     "percentage": 5.24,
+     "value": "low",
+     "share": 0.107
+    },
+    {
+     "column": "care_cat",
+     "percentage": 4.69,
+     "value": "high",
+     "share": 0.1634
+    },
+    {
+     "column": "q11_cat",
+     "percentage": 4.47,
+     "value": "bottom-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q3_cat",
+     "percentage": 4.15,
+     "value": "high",
+     "share": 0.1042
+    }
+   ]
+  },
+  {
+   "rank": 8,
+   "row": 349,
+   "reconstruction_error": 0.8648,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q14_cat",
+     "percentage": 6.17,
+     "value": "bottom-extreme",
+     "share": 0.0479
+    },
+    {
+     "column": "q30_cat",
+     "percentage": 5.82,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "individualizing_cat",
+     "percentage": 5.51,
+     "value": "bottom-extreme",
+     "share": 0.093
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 5.29,
+     "value": "bottom-extreme",
+     "share": 0.0535
+    },
+    {
+     "column": "q17_cat",
+     "percentage": 4.08,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "purity_std_cat",
+     "percentage": 3.96,
+     "value": "bottom-extreme",
+     "share": 0.093
+    }
+   ]
+  },
+  {
+   "rank": 9,
+   "row": 55,
+   "reconstruction_error": 0.864,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "s3_dum_cat",
+     "percentage": 6.51,
+     "value": "top-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "authority_cat",
+     "percentage": 5.91,
+     "value": "top-extreme",
+     "share": 0.0732
+    },
+    {
+     "column": "q27_cat",
+     "percentage": 4.51,
+     "value": "high",
+     "share": 0.1099
+    },
+    {
+     "column": "q3_cat",
+     "percentage": 4.17,
+     "value": "high",
+     "share": 0.1042
+    },
+    {
+     "column": "q8_cat",
+     "percentage": 4.1,
+     "value": "bottom-extreme",
+     "share": 0.0845
+    },
+    {
+     "column": "clouds_cat",
+     "percentage": 3.8,
+     "value": "high",
+     "share": 0.1127
+    }
+   ]
+  },
+  {
+   "rank": 10,
+   "row": 263,
+   "reconstruction_error": 0.8557,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q20_cat",
+     "percentage": 5.64,
+     "value": "bottom-extreme",
+     "share": 0.0817
+    },
+    {
+     "column": "q4_cat",
+     "percentage": 4.82,
+     "value": "bottom-extreme",
+     "share": 0.0986
+    },
+    {
+     "column": "q14_cat",
+     "percentage": 4.16,
+     "value": "high",
+     "share": 0.1803
+    },
+    {
+     "column": "q17_cat",
+     "percentage": 3.85,
+     "value": "high",
+     "share": 0.1775
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 3.79,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q15_cat",
+     "percentage": 3.77,
+     "value": "top-extreme",
+     "share": 0.1268
+    }
+   ]
+  },
+  {
+   "rank": 11,
+   "row": 364,
+   "reconstruction_error": 0.8435,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q3_cat",
+     "percentage": 5.76,
+     "value": "bottom-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "individualizing_cat",
+     "percentage": 5.65,
+     "value": "bottom-extreme",
+     "share": 0.093
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 5.43,
+     "value": "bottom-extreme",
+     "share": 0.0535
+    },
+    {
+     "column": "loyalty_std_cat",
+     "percentage": 5.2,
+     "value": "high",
+     "share": 0.169
+    },
+    {
+     "column": "q19_cat",
+     "percentage": 5.06,
+     "value": "low",
+     "share": 0.1437
+    },
+    {
+     "column": "q6_cat",
+     "percentage": 3.93,
+     "value": "normal",
+     "share": 0.231
+    }
+   ]
+  },
+  {
+   "rank": 12,
+   "row": 1,
+   "reconstruction_error": 0.8403,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q21_cat",
+     "percentage": 5.96,
+     "value": "bottom-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "q26_cat",
+     "percentage": 4.62,
+     "value": "top-extreme",
+     "share": 0.062
+    },
+    {
+     "column": "q12_cat",
+     "percentage": 4.3,
+     "value": "bottom-extreme",
+     "share": 0.0648
+    },
+    {
+     "column": "q30_cat",
+     "percentage": 4.28,
+     "value": "bottom-extreme",
+     "share": 0.0873
+    },
+    {
+     "column": "q8_cat",
+     "percentage": 4.06,
+     "value": "high",
+     "share": 0.2451
+    },
+    {
+     "column": "authority_cat",
+     "percentage": 4.06,
+     "value": "low",
+     "share": 0.1211
+    }
+   ]
+  },
+  {
+   "rank": 13,
+   "row": 176,
+   "reconstruction_error": 0.8389,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q10_cat",
+     "percentage": 6.91,
+     "value": "top-extreme",
+     "share": 0.0254
+    },
+    {
+     "column": "s8_dum_cat",
+     "percentage": 5.88,
+     "value": "top-extreme",
+     "share": 0.0676
+    },
+    {
+     "column": "temp_cat",
+     "percentage": 4.6,
+     "value": "bottom-extreme",
+     "share": 0.0451
+    },
+    {
+     "column": "q18_cat",
+     "percentage": 4.33,
+     "value": "bottom-extreme",
+     "share": 0.1239
+    },
+    {
+     "column": "q31_cat",
+     "percentage": 4.24,
+     "value": "bottom-extreme",
+     "share": 0.1296
+    },
+    {
+     "column": "q6_cat",
+     "percentage": 4.15,
+     "value": "high",
+     "share": 0.1211
+    }
+   ]
+  },
+  {
+   "rank": 14,
+   "row": 94,
+   "reconstruction_error": 0.8367,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "purity_std_cat",
+     "percentage": 6.95,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q19_cat",
+     "percentage": 4.63,
+     "value": "top-extreme",
+     "share": 0.1577
+    },
+    {
+     "column": "authority_cat",
+     "percentage": 4.08,
+     "value": "low",
+     "share": 0.1211
+    },
+    {
+     "column": "q29_cat",
+     "percentage": 4.0,
+     "value": "low",
+     "share": 0.2113
+    },
+    {
+     "column": "days_cat",
+     "percentage": 3.92,
+     "value": "top-extreme",
+     "share": 0.1042
+    },
+    {
+     "column": "temp_cat",
+     "percentage": 3.55,
+     "value": "low",
+     "share": 0.1746
+    }
+   ]
+  },
+  {
+   "rank": 15,
+   "row": 41,
+   "reconstruction_error": 0.8266,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q32_cat",
+     "percentage": 5.85,
+     "value": "top-extreme",
+     "share": 0.0592
+    },
+    {
+     "column": "care_cat",
+     "percentage": 5.15,
+     "value": "bottom-extreme",
+     "share": 0.0873
+    },
+    {
+     "column": "q29_cat",
+     "percentage": 4.8,
+     "value": "top-extreme",
+     "share": 0.1352
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.34,
+     "value": "bottom-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "authority_cat",
+     "percentage": 3.76,
+     "value": "bottom-extreme",
+     "share": 0.0648
+    },
+    {
+     "column": "s2_dum_cat",
+     "percentage": 3.63,
+     "value": "top-extreme",
+     "share": 0.0592
+    }
+   ]
+  },
+  {
+   "rank": 16,
+   "row": 43,
+   "reconstruction_error": 0.8053,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q25_cat",
+     "percentage": 6.62,
+     "value": "bottom-extreme",
+     "share": 0.0817
+    },
+    {
+     "column": "q14_cat",
+     "percentage": 5.22,
+     "value": "low",
+     "share": 0.1099
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 4.99,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "temp_cat",
+     "percentage": 4.75,
+     "value": "top-extreme",
+     "share": 0.093
+    },
+    {
+     "column": "q10_cat",
+     "percentage": 4.67,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.6,
+     "value": "low",
+     "share": 0.1296
+    }
+   ]
+  },
+  {
+   "rank": 17,
+   "row": 77,
+   "reconstruction_error": 0.799,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "s3_dum_cat",
+     "percentage": 7.04,
+     "value": "top-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "q20_cat",
+     "percentage": 5.69,
+     "value": "bottom-extreme",
+     "share": 0.0817
+    },
+    {
+     "column": "q10_cat",
+     "percentage": 4.82,
+     "value": "top-extreme",
+     "share": 0.0254
+    },
+    {
+     "column": "q17_cat",
+     "percentage": 4.79,
+     "value": "low",
+     "share": 0.2732
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 4.79,
+     "value": "top-extreme",
+     "share": 0.062
+    },
+    {
+     "column": "q26_cat",
+     "percentage": 4.23,
+     "value": "top-extreme",
+     "share": 0.062
+    }
+   ]
+  },
+  {
+   "rank": 18,
+   "row": 257,
+   "reconstruction_error": 0.7949,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q5_cat",
+     "percentage": 6.08,
+     "value": "top-extreme",
+     "share": 0.1437
+    },
+    {
+     "column": "q15_cat",
+     "percentage": 6.07,
+     "value": "bottom-extreme",
+     "share": 0.0451
+    },
+    {
+     "column": "care_cat",
+     "percentage": 4.57,
+     "value": "low",
+     "share": 0.107
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.51,
+     "value": "bottom-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "q9_cat",
+     "percentage": 4.14,
+     "value": "high",
+     "share": 0.2676
+    },
+    {
+     "column": "q31_cat",
+     "percentage": 4.06,
+     "value": "top-extreme",
+     "share": 0.1437
+    }
+   ]
+  },
+  {
+   "rank": 19,
+   "row": 230,
+   "reconstruction_error": 0.7938,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q5_cat",
+     "percentage": 5.48,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q19_cat",
+     "percentage": 5.3,
+     "value": "bottom-extreme",
+     "share": 0.107
+    },
+    {
+     "column": "q4_cat",
+     "percentage": 4.88,
+     "value": "top-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "return1_cat",
+     "percentage": 4.74,
+     "value": "top-extreme",
+     "share": 0.1746
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.39,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q28_cat",
+     "percentage": 4.25,
+     "value": "low",
+     "share": 0.0873
+    }
+   ]
+  },
+  {
+   "rank": 20,
+   "row": 195,
+   "reconstruction_error": 0.7892,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q11_cat",
+     "percentage": 6.28,
+     "value": "bottom-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q23_cat",
+     "percentage": 5.24,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q26_cat",
+     "percentage": 4.92,
+     "value": "top-extreme",
+     "share": 0.062
+    },
+    {
+     "column": "q7_cat",
+     "percentage": 4.82,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "fairness_std_cat",
+     "percentage": 4.35,
+     "value": "low",
+     "share": 0.1014
+    },
+    {
+     "column": "authority_cat",
+     "percentage": 4.32,
+     "value": "low",
+     "share": 0.1211
+    }
+   ]
+  },
+  {
+   "rank": 21,
+   "row": 109,
+   "reconstruction_error": 0.7883,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "temp_cat",
+     "percentage": 6.08,
+     "value": "bottom-extreme",
+     "share": 0.0451
+    },
+    {
+     "column": "s5_dum_cat",
+     "percentage": 6.04,
+     "value": "top-extreme",
+     "share": 0.0761
+    },
+    {
+     "column": "q23_cat",
+     "percentage": 5.41,
+     "value": "high",
+     "share": 0.2986
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.42,
+     "value": "top-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q5_cat",
+     "percentage": 4.09,
+     "value": "top-extreme",
+     "share": 0.1437
+    },
+    {
+     "column": "care_cat",
+     "percentage": 4.07,
+     "value": "low",
+     "share": 0.107
+    }
+   ]
+  },
+  {
+   "rank": 22,
+   "row": 380,
+   "reconstruction_error": 0.785,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q4_cat",
+     "percentage": 4.93,
+     "value": "top-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "q10_cat",
+     "percentage": 4.79,
+     "value": "bottom-extreme",
+     "share": 0.0958
+    },
+    {
+     "column": "q3_cat",
+     "percentage": 4.59,
+     "value": "bottom-extreme",
+     "share": 0.1211
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.57,
+     "value": "bottom-extreme",
+     "share": 0.0704
+    },
+    {
+     "column": "q31_cat",
+     "percentage": 4.53,
+     "value": "bottom-extreme",
+     "share": 0.1296
+    },
+    {
+     "column": "q15_cat",
+     "percentage": 4.11,
+     "value": "top-extreme",
+     "share": 0.1268
+    }
+   ]
+  },
+  {
+   "rank": 23,
+   "row": 103,
+   "reconstruction_error": 0.7843,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q14_cat",
+     "percentage": 6.16,
+     "value": "low",
+     "share": 0.1099
+    },
+    {
+     "column": "temp_cat",
+     "percentage": 5.55,
+     "value": "bottom-extreme",
+     "share": 0.0451
+    },
+    {
+     "column": "q12_cat",
+     "percentage": 4.7,
+     "value": "bottom-extreme",
+     "share": 0.0648
+    },
+    {
+     "column": "fairness_std_cat",
+     "percentage": 4.37,
+     "value": "low",
+     "share": 0.1014
+    },
+    {
+     "column": "clouds_cat",
+     "percentage": 4.04,
+     "value": "high",
+     "share": 0.1127
+    },
+    {
+     "column": "q32_cat",
+     "percentage": 3.83,
+     "value": "high",
+     "share": 0.1324
+    }
+   ]
+  },
+  {
+   "rank": 24,
+   "row": 28,
+   "reconstruction_error": 0.783,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "q7_cat",
+     "percentage": 6.12,
+     "value": "low",
+     "share": 0.1239
+    },
+    {
+     "column": "q3_cat",
+     "percentage": 4.97,
+     "value": "low",
+     "share": 0.2338
+    },
+    {
+     "column": "binding_cat",
+     "percentage": 4.88,
+     "value": "top-extreme",
+     "share": 0.062
+    },
+    {
+     "column": "q21_cat",
+     "percentage": 4.73,
+     "value": "low",
+     "share": 0.1296
+    },
+    {
+     "column": "q4_cat",
+     "percentage": 4.2,
+     "value": "low",
+     "share": 0.1662
+    },
+    {
+     "column": "q27_cat",
+     "percentage": 4.13,
+     "value": "top-extreme",
+     "share": 0.0394
+    }
+   ]
+  },
+  {
+   "rank": 25,
+   "row": 52,
+   "reconstruction_error": 0.7824,
+   "flagged_by_check": false,
+   "contributions": [
+    {
+     "column": "fairness_std_cat",
+     "percentage": 8.18,
+     "value": "top-extreme",
+     "share": 0.0507
+    },
+    {
+     "column": "q10_cat",
+     "percentage": 7.41,
+     "value": "top-extreme",
+     "share": 0.0254
+    },
+    {
+     "column": "q27_cat",
+     "percentage": 4.98,
+     "value": "high",
+     "share": 0.1099
+    },
+    {
+     "column": "q30_cat",
+     "percentage": 4.6,
+     "value": "bottom-extreme",
+     "share": 0.0873
+    },
+    {
+     "column": "q24_cat",
+     "percentage": 4.34,
+     "value": "bottom-extreme",
+     "share": 0.0732
+    },
+    {
+     "column": "q6_cat",
+     "percentage": 4.24,
+     "value": "normal",
+     "share": 0.231
+    }
+   ]
+  }
+ ]
+}
