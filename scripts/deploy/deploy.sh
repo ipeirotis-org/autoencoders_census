@@ -6,7 +6,9 @@
 #
 # Images are built by Cloud Build from a clean export of the current commit,
 # so nothing untracked (a local .env, a key file, node_modules) can reach an
-# image. Existing service settings (environment variables, secrets, service
+# image. Each build is started and then watched through its status, so the
+# script does not depend on the account being able to read the build log.
+# Existing service settings (environment variables, secrets, service
 # account, sizing) are kept: only the image changes, plus any variables named
 # in API_ENV_UPDATES / WORKER_ENV_UPDATES and any Secret Manager secrets named
 # in WORKER_SECRET_UPDATES.
@@ -48,6 +50,7 @@ TOPIC="${TOPIC:-job-upload-topic}"
 PUSH_SUBSCRIPTION="${PUSH_SUBSCRIPTION:-job-upload-topic-push}"
 PUSH_PATH="${PUSH_PATH:-/pubsub/push}"
 PUSH_SERVICE_ACCOUNT="${PUSH_SERVICE_ACCOUNT:-ae-pubsub-pusher@${PROJECT_ID}.iam.gserviceaccount.com}"
+BUILD_POLL_SECONDS="${BUILD_POLL_SECONDS:-15}"
 
 case "$ONLY" in both|api|worker) ;; *) echo "ONLY must be api, worker or both" >&2; exit 2 ;; esac
 
@@ -72,6 +75,52 @@ run() {
 }
 
 want() { [ "$ONLY" = both ] || [ "$ONLY" = "$1" ]; }
+
+# build <arguments of `gcloud builds submit`>: start a Cloud Build, wait for it,
+# and fail unless it succeeded.
+#
+# `gcloud builds submit` on its own waits by reading the build's log from the
+# bucket Cloud Build writes it to. For an account that may not read that
+# bucket the command reports an error once the build is over, whatever the
+# build's result. So the build is started without waiting, its log is shown
+# live where the account may read it, and the result is taken from the
+# build's own status.
+build() {
+  local id status="" misses=0 tail_pid
+  printf '+'; printf ' %q' "${GCLOUD[@]}" builds submit "$@" --async; printf '\n'
+  if [ "$DRY_RUN" = "1" ]; then return 0; fi
+
+  id="$("${GCLOUD[@]}" builds submit "$@" --async --format='value(id)')"
+  if [ -z "$id" ]; then echo "Cloud Build returned no build id." >&2; return 1; fi
+  echo "Build ${id} started. Waiting for it to finish; this takes several minutes."
+
+  "${GCLOUD[@]}" builds log --stream "$id" 2>/dev/null &
+  tail_pid=$!
+
+  while :; do
+    status="$("${GCLOUD[@]}" builds describe "$id" --format='value(status)' 2>/dev/null || true)"
+    case "$status" in
+      QUEUED|PENDING|WORKING) misses=0 ;;
+      "")
+        # A failed status request, not a failed build: keep waiting for a while.
+        misses=$((misses + 1))
+        if [ "$misses" -ge 20 ]; then break; fi
+        ;;
+      *) break ;;
+    esac
+    sleep "$BUILD_POLL_SECONDS"
+  done
+  wait "$tail_pid" 2>/dev/null || true
+
+  if [ "$status" = "SUCCESS" ]; then
+    echo "Build ${id}: SUCCESS"
+    return 0
+  fi
+  echo "Build ${id} ended as ${status:-unknown (its status could not be read)}." >&2
+  echo "Its log, for an account that may not read the log bucket:" >&2
+  echo "  gcloud logging read 'resource.type=\"build\" AND resource.labels.build_id=\"${id}\"' --project=${PROJECT_ID} --order=asc --limit=5000 --format='value(textPayload)'" >&2
+  return 1
+}
 
 # Current state of a service as JSON. Failing here (wrong name, wrong region,
 # no permission) stops the run before any build.
@@ -147,8 +196,7 @@ git archive HEAD | tar -x -C "$WORK"
 
 if want worker; then
   say "Building the worker image"
-  run "${GCLOUD[@]}" builds submit "$WORK" \
-    --config="$WORK/cloudbuild.worker.yaml" --substitutions="_IMAGE=${WORKER_IMAGE}"
+  build "$WORK" --config="$WORK/cloudbuild.worker.yaml" --substitutions="_IMAGE=${WORKER_IMAGE}"
 
   say "Deploying the worker"
   worker_args=(run deploy "$WORKER_SERVICE" --region="$REGION" --image="$WORKER_IMAGE")
@@ -159,7 +207,7 @@ fi
 
 if want api; then
   say "Building the web server image"
-  run "${GCLOUD[@]}" builds submit "$WORK/frontend" --tag="$API_IMAGE"
+  build "$WORK/frontend" --tag="$API_IMAGE"
 
   say "Deploying the web server without traffic"
   api_args=(run deploy "$API_SERVICE" --region="$REGION" --image="$API_IMAGE" --no-traffic --tag=candidate)

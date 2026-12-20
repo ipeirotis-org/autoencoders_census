@@ -210,6 +210,15 @@ This repo uses the **cloud-bootstrap** skill to manage encrypted GCP credentials
   - `roles/bigquery.dataEditor` -- BigQuery data access
   - `roles/bigquery.jobUser` -- BigQuery job execution
   - `roles/secretmanager.admin` -- Store and retrieve secrets in Secret Manager
+  - Added on 2026-12-20 so that `scripts/deploy/deploy.sh` can be run with this account:
+    - `roles/run.developer` -- Read the Cloud Run services and deploy revisions
+    - `roles/cloudbuild.builds.editor` -- Start the image builds
+    - `roles/serviceusage.serviceUsageConsumer` -- Call Cloud Build on the project's quota
+    - `roles/artifactregistry.reader` -- Read the image repository
+    - `roles/logging.viewer` -- Read build and service logs
+    - `roles/cloudscheduler.admin` -- Create the scheduled email sweep
+    - `roles/storage.admin` on the bucket `autoencoders-census_cloudbuild` -- Upload the build source
+    - `roles/iam.serviceAccountUser` on four service accounts -- the runtime accounts of `api` and `worker`, `ae-pubsub-pusher`, and the Compute Engine default service account that runs the builds. The last one is broad (that account can change most of the project); remove the binding if this account should stop deploying.
 
 ### Multi-user setup
 
