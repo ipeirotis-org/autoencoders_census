@@ -16,7 +16,7 @@ ONLY=api scripts/deploy/deploy.sh        # one service only (api | worker)
 What the script does, in order:
 
 1. Refuses to run with uncommitted changes, then reads the current state of each service. A wrong name, region or missing permission stops it here, before any build.
-2. Exports the current commit with `git archive` and builds from that copy, so an untracked `.env`, key file or `node_modules` can never reach an image.
+2. Exports the current commit with `git archive` and builds from that copy, so an untracked `.env`, key file or `node_modules` can never reach an image. Each build is started and then watched through its status; a build that does not end in `SUCCESS` stops the run before anything is deployed.
 3. Builds and deploys the worker. The new worker accepts messages from the old server, so it goes first.
 4. Builds the web server and deploys it with no traffic under the tag `candidate`.
 5. Requests the home page, a sample file, `/api/config` and a deep link from the candidate URL. If any fails, traffic stays on the old revision and the script exits non-zero.
@@ -42,11 +42,16 @@ Whoever runs the script (a person in Cloud Shell, or a service account) needs:
 | `roles/run.developer` | project | read the services and deploy revisions |
 | `roles/iam.serviceAccountUser` | each service's runtime service account | deploy a revision that runs as it |
 | `roles/cloudbuild.builds.editor` | project | start the image builds |
+| `roles/iam.serviceAccountUser` | the account Cloud Build runs builds as | start a build that runs as it |
 | `roles/serviceusage.serviceUsageConsumer` | project | call Cloud Build on the project's quota |
 | `roles/storage.admin` | bucket `autoencoders-census_cloudbuild` | upload the build source |
 | `roles/artifactregistry.reader` | repository `autoencoder-repo` | confirm the images exist |
 | `roles/logging.viewer` | project | read build and service logs when something fails |
 | `roles/pubsub.viewer` | project | check the push subscription (step 7) |
+
+The build account is the project's default for Cloud Build, here the Compute Engine default service account; `gcloud builds list --limit=1 --format='value(serviceAccount)'` names it. Without the role on it, the first build is refused with `caller does not have permission to act as service account`, before anything is built or deployed. That account can usually change most of the project, so the role is a broad one to hand to an automated deployer; the alternative is that a project owner runs the script.
+
+No role on Cloud Build's log bucket is needed. Only a project Viewer, Editor or Owner can read that bucket, and `gcloud builds submit` fails for anyone else when it tries to. The script starts each build, shows its log live where the account may read it, and takes the result from the build's status.
 
 Recreating the push subscription needs two more: `roles/pubsub.editor` on the project, and `roles/iam.serviceAccountUser` on `ae-pubsub-pusher`, the account whose identity Pub/Sub presents to the worker.
 
