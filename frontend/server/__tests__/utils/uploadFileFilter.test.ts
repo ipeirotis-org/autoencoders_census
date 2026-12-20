@@ -40,15 +40,6 @@ jest.mock('../../config/session', () => ({
   sessionConfig: (_req: unknown, _res: unknown, next: () => void) => next(),
 }));
 
-// Cloud Logging needs to be mocked for the same reason as other tests.
-jest.mock('@google-cloud/logging-winston', () => ({
-  LoggingWinston: jest.fn().mockImplementation(() => ({
-    on: jest.fn(),
-    log: jest.fn(),
-    levels: {},
-  })),
-}));
-
 describe('csvUploadFileFilter', () => {
   // Dynamic import so the mocks above are installed before server/index.ts
   // is evaluated.
