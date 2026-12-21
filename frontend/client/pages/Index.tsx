@@ -123,7 +123,7 @@ export default function Index() {
     };
   }, []);
 
-  // "/#samples" from the header: scroll once the gallery has rendered.
+  // Scroll to samples, benchmarks or papers after the home page renders.
   useEffect(() => {
     if (!location.hash) return;
     const id = location.hash.slice(1);
