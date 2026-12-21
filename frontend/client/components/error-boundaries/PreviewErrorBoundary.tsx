@@ -16,7 +16,7 @@ function PreviewErrorFallback({ error, resetErrorBoundary }: FallbackProps) {
       <AlertCircle className="h-4 w-4" />
       <AlertTitle>Failed to load preview</AlertTitle>
       <AlertDescription className="mt-2 space-y-2">
-        <p className="text-sm">{error.message}</p>
+        <p className="text-sm">{error instanceof Error ? error.message : "Could not display the CSV preview."}</p>
         <Button
           variant="outline"
           size="sm"

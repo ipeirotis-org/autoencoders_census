@@ -10,6 +10,8 @@
  * `credentials: 'include'` so they work both same-origin and on cross-site
  * deployments where the SPA and API live on different hosts.
  */
+import type { SurveySignals } from "@shared/api";
+
 export interface DemoResponse {
   message: string;
 }
@@ -32,6 +34,7 @@ export interface JobStatus {
     | "error"
     | "canceled";
   stats?: any;
+  surveySignals?: SurveySignals | null;
   outliers?: any[];
   // Histogram of every row's reconstruction error (binned server-side by the
   // worker). Powers the distribution chart on the results page. `binEdges`
@@ -146,7 +149,7 @@ export class ApiError extends Error {
   }
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || "";
+const API_BASE = import.meta.env?.VITE_API_BASE_URL || "";
 
 async function parseError(res: Response, fallback: string): Promise<string> {
   try {
@@ -195,7 +198,8 @@ async function startJob(
   gcsFileName: string,
   modelPreset?: string,
   modelType?: string,
-  fileName?: string
+  fileName?: string,
+  responseTimeColumn?: string,
 ) {
   const body: Record<string, string> = { jobId, gcsFileName };
   if (fileName) {
@@ -207,6 +211,10 @@ async function startJob(
   }
   if (modelPreset && modelType !== "chow_liu") {
     body.modelPreset = modelPreset;
+  }
+  if (responseTimeColumn?.trim()) {
+    // Preserve the exact header for the worker's CSV lookup.
+    body.responseTimeColumn = responseTimeColumn;
   }
   const res = await fetch(`${API_BASE}/api/jobs/start-job`, {
     method: "POST",
@@ -223,11 +231,12 @@ async function startJob(
 //
 // `modelPreset` is the optional autoencoder preset id chosen via the dropdown
 // (TASKS.md 3.2); `modelType` selects the detection method ('chow_liu' or
-// 'autoencoder'). When omitted, the server defaults to 'autoencoder' / 'auto'.
+// 'autoencoder'). The optional time column is for review only.
 export async function uploadCsv(
   file: File,
   modelPreset?: string,
-  modelType?: string
+  modelType?: string,
+  responseTimeColumn?: string,
 ): Promise<UploadResponse> {
   // A. Get URL - pass file.type so the server signs for that exact
   //    Content-Type (or omits the constraint if file.type is empty).
@@ -237,7 +246,7 @@ export async function uploadCsv(
   await uploadToGcs(url, file);
 
   // C. Start Job
-  await startJob(jobId, gcsFileName, modelPreset, modelType, file.name);
+  await startJob(jobId, gcsFileName, modelPreset, modelType, file.name, responseTimeColumn);
 
   return { jobId };
 }

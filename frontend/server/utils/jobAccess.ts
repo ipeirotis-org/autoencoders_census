@@ -153,6 +153,10 @@ export function toPublicJob(
   for (const field of PUBLIC_FIELDS) {
     if (job[field] !== undefined) out[field] = job[field];
   }
+  // Only expose the worker's finished diagnostics, never the raw request.
+  if (job.status === 'complete' && job.surveySignals != null) {
+    out.surveySignals = job.surveySignals;
+  }
   out.createdAt = toIso(job.createdAt);
   out.processedAt = toIso(job.processedAt);
   out.access = access;

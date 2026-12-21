@@ -49,6 +49,7 @@ from google.cloud import pubsub_v1, firestore, storage
 from dotenv import load_dotenv
 from pydantic import BaseModel, Field, ValidationError
 
+from survey_review import build_review, review_row
 from dataset.loader import DataLoader, DEFAULT_MAX_UNIQUE_VALUES
 from features.transform import Table2Vector
 from model.presets import (
@@ -193,6 +194,7 @@ def _build_vertex_training_args(
     file_path,
     max_unique_values=None,
     model_preset=None,
+    response_time_column=None,
     model_type=None,
 ):
     """Build the CLI arg list for the Vertex training container.
@@ -221,6 +223,7 @@ def _build_vertex_training_args(
         model_preset: Optional preset id from :mod:`model.presets`.
             ``None``, ``'auto'``, or any value when ``model_type`` is
             ``'chow_liu'`` omits the flag entirely.
+        response_time_column: Exact CSV header for total seconds, excluded from fitting.
         model_type: Optional detection method id from
             :mod:`model.presets` (``'autoencoder'`` / ``'chow_liu'``).
             ``None`` and ``'autoencoder'`` omit the flag for
@@ -234,6 +237,8 @@ def _build_vertex_training_args(
         f"--bucket-name={bucket_name}",
         f"--file-path={file_path}",
     ]
+    if response_time_column is not None:
+        args.append(f"--response-time-column={response_time_column}")
     if max_unique_values is not None:
         args.append(f"--max-unique-values={int(max_unique_values)}")
 
@@ -274,6 +279,7 @@ class PubSubMessage(BaseModel):
             "medium/large). Unknown values fall back to 'auto'."
         ),
     )
+    responseTimeColumn: str | None = Field(default=None, min_length=1, max_length=256)
     modelType: str | None = Field(
         default=None,
         description=(
@@ -1156,7 +1162,7 @@ def results_csv_path_for(job_id):
     return f"results/{job_id}.csv"
 
 
-def build_results_export(df, predicted_df, score_column='reconstruction_error'):
+def build_results_export(df, predicted_df, score_column='reconstruction_error', row_signals=None):
     """Build the downloadable table: every uploaded row, most anomalous first.
 
     Each uploaded column is kept, including the ones the model did not use
@@ -1192,6 +1198,15 @@ def build_results_export(df, predicted_df, score_column='reconstruction_error'):
                 attempt += 1
             taken.add(header)
             columns[header] = predicted_df[col]
+    if row_signals is not None:
+        for name in row_signals.columns:
+            header = name
+            attempt = 1
+            while header in taken:
+                header = f"{name} (signal)" if attempt == 1 else f"{name} (signal {attempt})"
+                attempt += 1
+            taken.add(header)
+            columns[header] = row_signals[name]
     columns[score_column] = df[score_column]
     export = pd.DataFrame(columns, index=df.index)
     # Same sort call as the list on the results page, so tied rows come out
@@ -1225,7 +1240,7 @@ def predicted_value(decoded, idx, column):
     return decoded.at[idx, column]
 
 
-def write_results_csv(bucket, job_id, df, predicted_df):
+def write_results_csv(bucket, job_id, df, predicted_df, row_signals=None):
     """Write the full per-row export to GCS and return its object name.
 
     Best effort: the results shown on the page are already computed, so a
@@ -1233,7 +1248,7 @@ def write_results_csv(bucket, job_id, df, predicted_df):
     job. The API then falls back to exporting the listed rows only.
     """
     try:
-        export = build_results_export(df, predicted_df)
+        export = build_results_export(df, predicted_df, row_signals=row_signals)
         path = results_csv_path_for(job_id)
         bucket.blob(path).upload_from_string(
             export.to_csv(index=False),
@@ -1253,6 +1268,7 @@ def process_upload_local(
     file_path,
     message,
     model_preset=None,
+    response_time_column=None,
     model_type=None,
 ):
     """
@@ -1268,6 +1284,7 @@ def process_upload_local(
         model_preset: Optional preset id from :mod:`model.presets`
             (auto/small/medium/large). Used only when ``model_type``
             resolves to ``autoencoder``.
+        response_time_column: Exact CSV header for total seconds, excluded from fitting.
         model_type: Optional detection method id from :mod:`model.presets`
             (``autoencoder`` or ``chow_liu``). ``None`` and unknown values
             default to ``autoencoder``.
@@ -1556,6 +1573,13 @@ def process_upload_local(
             )
             return
 
+        if response_time_column is not None and response_time_column not in df.columns:
+            mark_job_error(
+                job_ref, job_id, "The selected duration column was not found in the CSV.",
+                error_code=ErrorCode.LOAD_FAILURE, error_type=ErrorType.VALIDATION,
+            )
+            return
+
         # 3. Calculate stats for the frontend 'Overview' tab
         stats = {
             "total_rows": len(df),
@@ -1573,19 +1597,19 @@ def process_upload_local(
         cols_to_keep = []
         for col in process_df.columns:
             unique_count = process_df[col].nunique()
-            if 1 < unique_count <= max_unique_values:
+            if 1 < unique_count <= max_unique_values and col != response_time_column:
                 cols_to_keep.append(col)
                 stats["kept_columns"].append({
                     "name": col,
                     "type": str(df[col].dtype),
                     "unique_values": unique_count,
-                    "missing_values": int(df[col].isin(["NA", "nan", "missing"]).sum())
+                    "missing_values": int((df[col].isna() | df[col].isin(["NA", "nan", "missing"])).sum())
                 })
             else:
                 stats["ignored_columns"].append({
                     "name": col,
                     "unique_values": unique_count,
-                    "missing_values": int(df[col].isin(["NA", "nan", "missing"]).sum())
+                    "missing_values": int((df[col].isna() | df[col].isin(["NA", "nan", "missing"])).sum())
                 })
 
         process_df = process_df[cols_to_keep]
@@ -1623,6 +1647,7 @@ def process_upload_local(
             )
             return
 
+        survey_summary, row_signals = build_review(df, cols_to_keep, response_time_column)
         MAX_CONTRIBUTIONS_PER_OUTLIER = 10
 
         if resolved_model_type == MODEL_TYPE_CHOW_LIU:
@@ -1709,6 +1734,7 @@ def process_upload_local(
                     score = _safe_float(anomaly_scores[pos])
                     row_dict['reconstruction_error'] = score
                     outliers_data.append({
+                        **review_row(row_signals, pos),
                         'data': row_dict,
                         # 1-based position in the uploaded file (header
                         # excluded), so the results page can say "Row N".
@@ -1729,11 +1755,12 @@ def process_upload_local(
                         ],
                     })
 
-                results_csv_path = write_results_csv(bucket, job_id, df, predicted_df)
+                results_csv_path = write_results_csv(bucket, job_id, df, predicted_df, row_signals=row_signals)
 
                 transaction = db.transaction()
                 update_job_status(transaction, job_ref, JobStatus.COMPLETE, {
                     'stats': stats,
+                    'surveySignals': survey_summary,
                     'outliers': outliers_data,
                     'modelType': MODEL_TYPE_CHOW_LIU,
                     'errorHistogram': error_histogram,
@@ -1960,6 +1987,7 @@ def process_upload_local(
                 # User columns under `data`, system metadata at top level.
                 row_dict = row.to_dict()
                 outlier_record = {
+                    **review_row(row_signals, idx),
                     'data': row_dict,
                     # 1-based position in the uploaded file (header excluded).
                     'row': int(idx) + 1,
@@ -1991,7 +2019,7 @@ def process_upload_local(
                 )
                 if decoded_all is not None:
                     decoded_all.index = df.index
-                results_csv_path = write_results_csv(bucket, job_id, df, decoded_all)
+                results_csv_path = write_results_csv(bucket, job_id, df, decoded_all, row_signals=row_signals)
             except Exception as csv_err:
                 logger.warning(
                     f"Could not write the results CSV of job {job_id}: {csv_err}"
@@ -2001,6 +2029,7 @@ def process_upload_local(
             transaction = db.transaction()
             update_job_status(transaction, job_ref, JobStatus.COMPLETE, {
                 'stats': stats,
+                'surveySignals': survey_summary,
                 'outliers': outliers_data,
                 'modelType': resolved_model_type,
                 'errorHistogram': error_histogram,
@@ -2079,6 +2108,7 @@ def process_upload_vertex(
     file_path,
     message,
     model_preset=None,
+    response_time_column=None,
     model_type=None,
 ):
     """
@@ -2093,6 +2123,7 @@ def process_upload_vertex(
             (auto/small/medium/large). Forwarded to the Vertex
             training container via the ``--model-preset`` CLI flag
             (TASKS.md 3.2) when ``model_type`` is ``autoencoder``.
+        response_time_column: Exact CSV header for total seconds, excluded from fitting.
         model_type: Optional detection method id from :mod:`model.presets`
             (``autoencoder`` or ``chow_liu``). Forwarded via
             ``--model-type`` when non-default.
@@ -2322,6 +2353,7 @@ def process_upload_vertex(
                 if (model_preset is not None and resolved_model_type != MODEL_TYPE_CHOW_LIU)
                 else None
             ),
+            response_time_column=response_time_column,
             model_type=resolved_model_type if model_type is not None else None,
         )
 
@@ -2518,6 +2550,8 @@ def callback(message):
         # untouched here so the worker logs / persists exactly what the
         # client sent.
         model_preset = validated.modelPreset
+        timing_args = ({"response_time_column": validated.responseTimeColumn}
+                       if validated.responseTimeColumn is not None else {})
         model_type = validated.modelType
 
         # WORK-04: Read-only idempotency check. We intentionally do NOT mark
@@ -2555,12 +2589,14 @@ def callback(message):
                     job_id, bucket, file_path, message,
                     model_preset=model_preset,
                     model_type=model_type,
+                    **timing_args,
                 )
             else:
                 process_upload_local(
                     job_id, bucket, file_path, message,
                     model_preset=model_preset,
                     model_type=model_type,
+                    **timing_args,
                 )
         except JobDocumentNotReadyError as not_ready:
             # Codex P1 (r3053739500): the job document hasn't been written

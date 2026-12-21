@@ -3,7 +3,7 @@
  * the pre-processed samples, and pick up earlier analyses.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -53,6 +53,11 @@ const FALLBACK_PRESETS: ModelPresetInfo[] = [
 
 const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 
+// Match validateStartJob. Keep surrounding spaces in the selected header.
+function isTimeHeader(name: string) {
+  return name.trim().length > 0 && /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]{1,256}$/u.test(name);
+}
+
 const STEPS = [
   {
     title: "Upload a CSV",
@@ -88,6 +93,8 @@ function describeUploadError(err: unknown): string {
 export default function Index() {
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<CSVParseResult | null>(null);
+  const previewRequest = useRef(0);
+  const [responseTimeColumn, setResponseTimeColumn] = useState("");
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // Detection method selector ('chow_liu' or 'autoencoder') plus autoencoder
@@ -135,8 +142,11 @@ export default function Index() {
   }, [location.hash, location.key]);
 
   const handleFileSelect = useCallback(async (selectedFile: File) => {
+    // A slower preview from an earlier file must never supply this file's headers.
+    const request = ++previewRequest.current;
     setError(null);
     setPreview(null);
+    setResponseTimeColumn("");
     if (selectedFile.size > MAX_UPLOAD_BYTES) {
       setFile(null);
       setError(`That file is ${formatFileSize(selectedFile.size)}. The limit is 100 MB.`);
@@ -144,8 +154,10 @@ export default function Index() {
     }
     setFile(selectedFile);
     try {
-      setPreview(await parseCSVFile(selectedFile));
+      const parsed = await parseCSVFile(selectedFile);
+      if (request === previewRequest.current) setPreview(parsed);
     } catch {
+      if (request !== previewRequest.current) return;
       setError("This file could not be read as a CSV. Check that it is comma-separated text with a header row.");
     }
   }, []);
@@ -156,7 +168,7 @@ export default function Index() {
     setError(null);
     try {
       const presetToSend = selectedMethod === "autoencoder" ? selectedPreset : undefined;
-      const response = await uploadCsv(file, presetToSend, selectedMethod);
+      const response = await uploadCsv(file, presetToSend, selectedMethod, responseTimeColumn || undefined);
       // This browser now owns a job: refresh the session flag and the list.
       queryClient.invalidateQueries({ queryKey: ["currentUser"] });
       queryClient.invalidateQueries({ queryKey: ["jobs"] });
@@ -165,11 +177,12 @@ export default function Index() {
       setError(describeUploadError(err));
       setUploading(false);
     }
-  }, [file, selectedMethod, selectedPreset, navigate, queryClient]);
+  }, [file, selectedMethod, selectedPreset, responseTimeColumn, navigate, queryClient]);
 
   const handleReset = () => {
     setFile(null);
     setPreview(null);
+    setResponseTimeColumn("");
     setError(null);
   };
 
@@ -284,7 +297,30 @@ export default function Index() {
                 </div>
               )}
 
-              <div className="mt-5 flex gap-3">
+              <div className="mt-5">
+                <label htmlFor="response-time-column" className="mb-1 block text-sm font-semibold text-slate-900">
+                  Response time (seconds) <span className="font-normal text-slate-500">Optional</span>
+                </label>
+                <select
+                  id="response-time-column"
+                  aria-describedby="response-time-help"
+                  value={responseTimeColumn}
+                  onChange={(event) => setResponseTimeColumn(event.target.value)}
+                  disabled={uploading}
+                  className="w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-slate-100 sm:max-w-md"
+                >
+                  <option value="">No time column</option>
+                  {preview.headers.filter(isTimeHeader).map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+                <p id="response-time-help" className="mt-1 text-xs leading-relaxed text-slate-600">
+                  Choose total time per respondent in seconds (positive numbers only).
+                  Aletheia shows times for review and excludes this column from scoring.
+                </p>
+              </div>
+
+              <div className="mt-5 flex flex-col gap-3 sm:flex-row">
                 <Button onClick={handleUpload} disabled={uploading} size="lg" className="flex-1">
                   {uploading ? "Uploading..." : "Run analysis"}
                 </Button>

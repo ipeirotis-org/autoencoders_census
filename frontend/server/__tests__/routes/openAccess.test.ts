@@ -280,6 +280,44 @@ describe('anonymous upload', () => {
     const doc = jobs.get(JOB_ID)!;
     expect(doc.ownerKind).toBe('user');
     expect(doc.expireAt).toBeUndefined();
+    expect(doc).not.toHaveProperty('responseTimeColumn');
+    expect(JSON.parse(mockPublishMessage.mock.calls[0][0].data.toString())).not.toHaveProperty('responseTimeColumn');
+  });
+
+  it.each(['chow_liu', 'autoencoder'])('passes the exact timing header to %s', async (modelType) => {
+    const app = await buildApp({ session: { cookie: {}, guestId: 'guest-abc' } });
+    const responseTimeColumn = '  Διάρκεια (seconds), Q1 / Q2  ';
+    const body = {
+      jobId: JOB_ID,
+      gcsFileName: 'uploads/guest-abc/file.csv',
+      modelType,
+      responseTimeColumn,
+    };
+    await request(app).post('/api/jobs/start-job').send(body).expect(200);
+    expect(jobs.get(JOB_ID)!.responseTimeColumn).toBe(responseTimeColumn);
+    expect(JSON.parse(mockPublishMessage.mock.calls[0][0].data.toString()).responseTimeColumn)
+      .toBe(responseTimeColumn);
+
+    await request(app).post('/api/jobs/start-job').send(body).expect(200);
+    await request(app).post('/api/jobs/start-job').send({ ...body, responseTimeColumn: 'other' }).expect(409);
+    expect(mockPublishMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects invalid timing headers before creating or publishing the job', async () => {
+    const app = await buildApp({ user: { id: 'user-123' } });
+    const body = { jobId: JOB_ID, gcsFileName: 'uploads/user-123/file.csv' };
+    for (const responseTimeColumn of [
+      null, 1, {}, ['time'], '', '   ', 'a\nb', '\u0000', 'a\u202eb', 'a\u2028b', 'a'.repeat(257),
+    ]) {
+      const res = await request(app).post('/api/jobs/start-job').send({ ...body, responseTimeColumn });
+      expect(res.status).toBe(400);
+      expect(res.body.details[0].field).toBe('responseTimeColumn');
+    }
+    expect(jobs.size).toBe(0);
+    expect(mockPublishMessage).not.toHaveBeenCalled();
+    // Supplementary-plane characters each count once, as in Python.
+    await request(app).post('/api/jobs/start-job')
+      .send({ ...body, responseTimeColumn: '⏱' + '😀'.repeat(255) }).expect(200);
   });
 
   it('start-job without any identity is rejected and creates nothing', async () => {
@@ -364,7 +402,35 @@ describe('job-status access', () => {
     expect(res.body.access).toBe('owner');
     expect(res.body.ownerKind).toBe('guest');
     expect(res.body.outliers).toHaveLength(1);
+    expect(res.body).not.toHaveProperty('surveySignals');
     expect(typeof res.body.expiresAt).toBe('string');
+  });
+
+  it('serves completed survey diagnostics to authorized viewers only', async () => {
+    const surveySignals = { timing: { column: 'Duration', valid_rows: 85, median_seconds: 65 } };
+    const outliers = [{
+      data: { q1: 'a' }, reconstruction_error: 1.5, straightlined: false,
+      auto_rpr: 0.25, response_seconds: 12, time_percentile: 0.1,
+    }];
+    seedJob(JOB_ID, { surveySignals, outliers, responseTimeColumn: 'Duration' });
+    const owner = await buildApp({ user: { id: 'user-123' } });
+    const viewer = await buildApp({ session: null });
+    const url = `/api/jobs/job-status/${JOB_ID}`;
+    await request(viewer).get(url).expect(404);
+    for (const res of [
+      await request(owner).get(url),
+      await request(viewer).get(url).query({ key: 'share-key-0123456789abcdef' }),
+    ]) {
+      expect(res.status).toBe(200);
+      expect(res.body.surveySignals).toEqual(surveySignals);
+      expect(res.body.outliers).toEqual(outliers);
+      expect(res.body).not.toHaveProperty('responseTimeColumn');
+    }
+    const list = await request(owner).get('/api/jobs');
+    expect(list.body.jobs[0]).not.toHaveProperty('surveySignals');
+    expect(list.body.jobs[0]).not.toHaveProperty('responseTimeColumn');
+    seedJob(JOB_ID, { status: 'processing', responseTimeColumn: 'Duration', surveySignals });
+    expect((await request(owner).get(url)).body).not.toHaveProperty('surveySignals');
   });
 
   it('hides the job from a different guest and from visitors with no session', async () => {
@@ -477,17 +543,39 @@ describe('export access', () => {
       .query({ key: 'share-key-0123456789abcdef' });
     expect(withKey.status).toBe(200);
     expect(withKey.headers['content-disposition']).toContain(`outliers-${JOB_ID}.csv`);
-    expect(withKey.text).toContain('q1');
+    expect(withKey.text).toBe('q1,reconstruction_error\na,1.5');
 
     const withoutKey = await request(app).get(`/api/jobs/${JOB_ID}/export`);
     expect(withoutKey.status).toBe(404);
   });
 
+  it('preserves scores and the original cells in the fallback CSV, including name collisions', async () => {
+    seedJob(JOB_ID, { outliers: [
+      {
+        data: { '=question': '+answer', auto_rpr: null }, reconstruction_error: 1,
+        straightlined: false, auto_rpr: 0,
+      },
+      {
+        data: { '=question': 'x', auto_rpr: 'original' }, reconstruction_error: 0.4,
+        straightlined: true, auto_rpr: 0.89, response_seconds: 15, time_percentile: 0,
+      },
+    ] });
+    const res = await request(await buildApp({ user: { id: 'user-123' } }))
+      .get(`/api/jobs/${JOB_ID}/export`).expect(200);
+    expect(res.text.split('\n')).toEqual([
+      "'=question,auto_rpr,reconstruction_error,straightlined,auto_rpr (2),response_seconds,time_percentile",
+      "'+answer,,1,false,0,,",
+      "x,original,0.4,true,0.89,15,0",
+    ]);
+  });
+
   it("streams the worker's full per-row export when the job has one", async () => {
     seedJob(JOB_ID, { resultsCsvPath: `results/${JOB_ID}.csv` });
-    mockCreateReadStream.mockImplementation(() =>
-      Readable.from(['row,q1,q1 (predicted),reconstruction_error\n', '7,a,b,0.91\n']),
-    );
+    const csv = [
+      'row,q1,q1 (predicted),reconstruction_error,straightlined,auto_rpr,response_seconds,time_percentile\n',
+      '7,a,b,0.91,false,0.24,10,0.3\n',
+    ];
+    mockCreateReadStream.mockImplementation(() => Readable.from(csv));
 
     const res = await request(await buildApp({ session: null }))
       .get(`/api/jobs/${JOB_ID}/export`)
@@ -496,7 +584,7 @@ describe('export access', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('text/csv');
     expect(res.headers['content-disposition']).toContain(`results-${JOB_ID}.csv`);
-    expect(res.text).toBe('row,q1,q1 (predicted),reconstruction_error\n7,a,b,0.91\n');
+    expect(res.text).toBe(csv.join(''));
     expect(mockCreateReadStream).toHaveBeenCalledWith(`results/${JOB_ID}.csv`);
   });
 

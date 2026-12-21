@@ -19,6 +19,7 @@ import os
 import numpy as np
 import pandas as pd
 from google.cloud import storage, firestore
+from survey_review import build_review, review_row
 from dataset.loader import DataLoader, DEFAULT_MAX_UNIQUE_VALUES
 from model.presets import (
     MODEL_TYPE_CHOW_LIU,
@@ -69,6 +70,7 @@ def train_and_predict(
     file_path,
     max_unique_values=None,
     model_preset=None,
+    response_time_column=None,
     model_type=None,
 ):
     """Run the end-to-end Vertex training pipeline.
@@ -93,6 +95,7 @@ def train_and_predict(
             ``worker.process_upload_vertex`` via the
             ``--model-preset`` CLI flag (TASKS.md 3.2). Used only when
             ``model_type`` resolves to ``autoencoder``.
+        response_time_column: Exact CSV header for total seconds, excluded from fitting.
         model_type: Optional detection method id from :mod:`model.presets`
             (``autoencoder`` or ``chow_liu``). Forwarded by
             ``worker.process_upload_vertex`` via ``--model-type``.
@@ -126,7 +129,7 @@ def train_and_predict(
         cols_to_keep = []
         for col in process_df.columns:
             unique_count = process_df[col].nunique()
-            if 1 < unique_count <= max_unique_values:
+            if 1 < unique_count <= max_unique_values and col != response_time_column:
                 cols_to_keep.append(col)
                 stats["kept_columns"].append({"name": col, "unique_values": unique_count})
             else:
@@ -140,6 +143,7 @@ def train_and_predict(
                 f"(N={max_unique_values})."
             )
 
+        survey_summary, row_signals = build_review(df, cols_to_keep, response_time_column)
         if resolved_model_type == MODEL_TYPE_CHOW_LIU:
             from chow_liu_rank import CLTree, per_column_contributions_from_nll
 
@@ -190,6 +194,7 @@ def train_and_predict(
                 score = raw_score if np.isfinite(raw_score) else 0.0
                 row_dict["reconstruction_error"] = score
                 outliers_data.append({
+                    **review_row(row_signals, pos),
                     "data": row_dict,
                     # 1-based position in the uploaded file (header excluded).
                     "row": int(pos) + 1,
@@ -203,6 +208,7 @@ def train_and_predict(
             db.collection('jobs').document(job_id).set({
                 "status": "complete",
                 "stats": stats,
+                "surveySignals": survey_summary,
                 "outliers": outliers_data,
                 "processedAt": firestore.SERVER_TIMESTAMP,
                 "modelType": MODEL_TYPE_CHOW_LIU,
@@ -331,7 +337,16 @@ def train_and_predict(
         db.collection('jobs').document(job_id).set({
             "status": "complete",
             "stats": stats,
-            "outliers": top_outliers.to_dict(orient="records"),
+            "surveySignals": survey_summary,
+            "outliers": [
+                {
+                    "data": row.to_dict(),
+                    "row": int(pos) + 1,
+                    "reconstruction_error": float(row["reconstruction_error"]),
+                    **review_row(row_signals, pos),
+                }
+                for pos, (_, row) in zip(df.index.get_indexer(top_outliers.index), top_outliers.iterrows())
+            ],
             "processedAt": firestore.SERVER_TIMESTAMP,
             "modelType": resolved_model_type,
             "modelPreset": resolved_preset,
@@ -388,6 +403,7 @@ if __name__ == "__main__":
         default=None,
         dest='model_type',
     )
+    parser.add_argument('--response-time-column', default=None)
     args = parser.parse_args()
 
     train_and_predict(
@@ -396,5 +412,6 @@ if __name__ == "__main__":
         args.file_path,
         max_unique_values=args.max_unique_values,
         model_preset=args.model_preset,
+        response_time_column=args.response_time_column,
         model_type=args.model_type,
     )
