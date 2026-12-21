@@ -1,6 +1,6 @@
 # AutoEncoder Outlier Detection Platform
 
-A full-stack machine learning platform for detecting outliers in survey and tabular data using autoencoders. Upload your CSV data through a web interface and receive outlier analysis powered by Vertex AI.
+Aletheia ranks unusual survey responses using a Chow-Liu tree by default. You can also choose an autoencoder. Each method learns patterns from the CSV it ranks. Review unusual answers in context before deciding whether to exclude them.
 
 ![Architecture Diagram](docs/images/architecture.png)
 
@@ -19,10 +19,22 @@ The pipeline consists of the following steps:
 - **No account needed**: Drop a CSV and get results. An account is optional and only keeps a history across browsers and devices
 - **Sample datasets**: Pre-processed public survey datasets on the landing page show what the output looks like
 - **Web-Based Upload**: Drag-and-drop CSV file upload with instant preview
-- **Automatic Column Filtering**: "Rule of 9" filter - automatically selects columns with 1-9 unique values (categorical variables suitable for autoencoder analysis)
-- **Cloud ML Pipeline**: Training runs on Google Cloud Vertex AI for scalable processing
+- **Automatic Column Filtering**: "Rule of 9" filter - automatically selects columns with 2-9 unique values by default
+- **Cloud ML Pipeline**: The Cloud Run worker scores files directly or submits training to Vertex AI
 - **Outlier Detection**: Identifies rows with highest reconstruction error
 - **Results Visualization**: View outlier scores, dropped columns, and detailed analysis
+
+## Reviewing a survey
+
+Choose a column containing total elapsed seconds during upload if available. Aletheia excludes it from both models and the item checks. The CSV includes `response_seconds` and `time_percentile`. The percentile is 100 times the fraction of valid durations below the response plus half the fraction tied. Blank, nonnumeric, infinite and nonpositive times receive no score. Timing can reflect reading speed, accessibility needs and interruptions.
+
+Additional checks do not change the outlier ranking. The web worker exports them for all rows, including those outside the first 100 shown online.
+
+- **Item relationships.** With at least 100 rows, Aletheia selects each item's strongest partner on half the respondents and measures bias-corrected Cramer's V squared on the other half, then swaps halves. The score is the square root of the pooled estimate bounded to [0, 1]. The weak and moderate bands start at 0 and 0.10. The strong band starts at 0.30. These are descriptive cutoffs. Even strong associations cannot establish detection accuracy.
+- **Straightlining.** `straightlined` flags identical answers across all eligible items with no blanks. At least 10 items are required. A uniform answer may be legitimate.
+- **Experimental personal reliability.** `auto_rpr` uses the largest common numeric rating scale, groups items by absolute correlation, infers reverse scoring and compares within-person profiles across 32 random splits. It applies a bounded Spearman-Brown correction to the mean split correlation. Lower values suggest less consistency. This approximation can infer the wrong groups or directions. It needs at least 100 respondents and three groups with at least four items each. Blank scores mean insufficient evidence, including flat profiles.
+
+The item checks accept 2 to 9 observed categories per question. Structure estimation samples at most 4,096 rows and 96 items with a fixed seed. Scoring uses the original row order. See [the study comparisons](https://aletheia.stern.nyu.edu/#benchmarks) for Big Five and HEXACO results, data sources, and limits of the experimental labels. The examples share aggregate results only.
 
 ## Screenshots
 

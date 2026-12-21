@@ -229,7 +229,7 @@ router.post("/upload-url", guestUploadUrlIpLimiter, ensurePrincipal, uploadUrlLi
 // own the uploaded file anyway.
 router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJob, async (req, res) => {
   try {
-    const { jobId, gcsFileName, modelPreset, modelType } = req.body;
+    const { jobId, gcsFileName, modelPreset, modelType, responseTimeColumn } = req.body;
     const principal = getPrincipal(req);
     if (!principal) {
       return res.status(401).json({
@@ -321,6 +321,9 @@ router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJo
     if (presetForMessage !== undefined) {
       messageJson.modelPreset = presetForMessage;
     }
+    if (responseTimeColumn !== undefined) {
+      messageJson.responseTimeColumn = responseTimeColumn;
+    }
 
     const dataBuffer = Buffer.from(JSON.stringify(messageJson));
 
@@ -348,6 +351,9 @@ router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJo
       if (fileSize !== undefined) {
         jobDoc.fileSize = fileSize;
       }
+      if (responseTimeColumn !== undefined) {
+        jobDoc.responseTimeColumn = responseTimeColumn;
+      }
       if (principal.kind === "guest") {
         // Guest jobs are kept for the retention window only. `expireAt` is
         // the field a Firestore TTL policy on the `jobs` collection group
@@ -366,7 +372,8 @@ router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJo
       }
 
       // Same-user retry recovery: reuse doc if owned by caller, non-terminal,
-      // and targeting the same file.
+      // and targeting the same file and timing column. Retries must not
+      // silently change which column the worker excludes from the model.
       const existingDoc = await firestore.collection("jobs").doc(jobId).get();
       const existing = existingDoc.exists ? existingDoc.data() : undefined;
       if (
@@ -374,7 +381,8 @@ router.post("/start-job", guestStartJobIpLimiter, uploadLimiter, validateStartJo
         existing.userId === userId &&
         typeof existing.status === "string" &&
         RESUMABLE_STATUSES.has(existing.status) &&
-        existing.gcsFileName === gcsFileName
+        existing.gcsFileName === gcsFileName &&
+        existing.responseTimeColumn === responseTimeColumn
       ) {
         claimedExistingDoc = true;
         existingStatus = existing.status;
@@ -518,16 +526,29 @@ router.get("/:id/export", downloadLimiter, validateJobId, async (req, res) => {
     if (!columnKeys.includes('reconstruction_error') && outliers.length > 0 && outliers[0].reconstruction_error != null) {
       columnKeys.push('reconstruction_error');
     }
-    const sanitizedHeaders = columnKeys.map((key) => String(sanitizeFormulaInjection(key)));
+    // Newer workers put row diagnostics alongside `data`. An individual row
+    // can lack a timing value, so inspect all listed rows. Flat legacy rows
+    // already include all their fields above.
+    const signalKeys = ['straightlined', 'auto_rpr', 'response_seconds', 'time_percentile']
+      .filter((key) => outliers.some((row: any) => row.data && row[key] !== undefined));
+    const headers = [...columnKeys];
+    for (const key of signalKeys) {
+      // Keep both values if a survey already had a column with this name.
+      let header = key;
+      let suffix = 2;
+      while (headers.includes(header)) header = `${key} (${suffix++})`;
+      headers.push(header);
+    }
+    const sanitizedHeaders = headers.map((key) => String(sanitizeFormulaInjection(key)));
 
     const csvStream = format({ headers: sanitizedHeaders });
     csvStream.pipe(res);
     outliers.forEach((row: any) => {
       const rowData = row.data || row;
-      csvStream.write(columnKeys.map((key) => {
-        const val = rowData[key] ?? row[key];
-        return sanitizeFormulaInjection(val);
-      }));
+      const cells = columnKeys.map((key) =>
+        key === 'reconstruction_error' ? rowData[key] ?? row[key] : rowData[key]
+      );
+      csvStream.write([...cells, ...signalKeys.map((key) => row[key])].map(sanitizeFormulaInjection));
     });
     csvStream.end();
   } catch (error) {

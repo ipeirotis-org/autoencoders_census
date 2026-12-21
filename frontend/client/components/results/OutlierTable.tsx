@@ -21,6 +21,11 @@ export interface OutlierRecord {
   rank?: number;
   /** Samples only: flagged by the survey's own reference check. */
   flagged_by_check?: boolean;
+  /** Additional review cues, separate from the score and its contributions. */
+  straightlined?: boolean;
+  auto_rpr?: number | null;
+  response_seconds?: number | null;
+  time_percentile?: number | null;
 }
 
 interface OutlierTableProps {
@@ -63,6 +68,35 @@ function withValues(outlier: OutlierRecord): Contribution[] {
     ...item,
     value: item.value ?? displayValue(data[item.column]),
   }));
+}
+
+function ReviewCues({ outlier }: { outlier: OutlierRecord }) {
+  // A flat legacy record can have user-supplied columns with these names.
+  if (!outlier.data && !outlier.contributions) return null;
+  const { straightlined, auto_rpr, response_seconds, time_percentile } = outlier;
+  const hasTime = Number.isFinite(response_seconds) && response_seconds > 0;
+  const hasReliability = Number.isFinite(auto_rpr);
+  if (straightlined !== true && !hasTime && !hasReliability) return null;
+
+  return (
+    <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-slate-600">
+      <span className="sr-only">Additional review cues</span>
+      {straightlined === true && (
+        <span className="rounded bg-amber-50 px-1.5 py-0.5 font-medium text-amber-900">
+          Straightlining
+        </span>
+      )}
+      {hasReliability && <span>Auto-RPR {auto_rpr.toFixed(2)}</span>}
+      {hasTime && (
+        <span>
+          Time {response_seconds.toLocaleString()} s
+          {Number.isFinite(time_percentile) && (
+            <> (percentile {time_percentile.toLocaleString(undefined, { maximumFractionDigits: 1 })})</>
+          )}
+        </span>
+      )}
+    </span>
+  );
 }
 
 /**
@@ -189,6 +223,7 @@ function OutlierRow({
                     .join("  ·  ")}
                 </span>
               )}
+              <ReviewCues outlier={outlier} />
             </span>
             <span className="shrink-0 text-sm tabular-nums text-slate-700" title="Score">
               {score}

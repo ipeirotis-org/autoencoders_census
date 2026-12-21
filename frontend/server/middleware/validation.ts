@@ -156,6 +156,7 @@ export const VALID_MODEL_TYPES = ['autoencoder', 'chow_liu'] as const;
  *   when present (TASKS.md 3.2)
  * - modelType is optional and must be one of VALID_MODEL_TYPES
  *   when present
+ * - responseTimeColumn is an optional, exact CSV header
  * - fileName is optional display metadata (max 255 characters)
  */
 export const validateStartJob: (ValidationChain | typeof handleValidationErrors)[] = [
@@ -183,6 +184,17 @@ export const validateStartJob: (ValidationChain | typeof handleValidationErrors)
     .withMessage(
       `Model type must be one of: ${VALID_MODEL_TYPES.join(', ')}`
     ),
+  // Match Python's str.isprintable() and code-point length. Whitespace at
+  // either end can be part of the actual header, so never trim the value.
+  body('responseTimeColumn')
+    .optional()
+    .isString()
+    .withMessage('Response time column must be a string')
+    .bail()
+    .custom((value: string) =>
+      /^[\p{L}\p{M}\p{N}\p{P}\p{S} ]{1,256}$/u.test(value) && value.trim().length > 0
+    )
+    .withMessage('Choose a nonblank response time column with at most 256 printable characters'),
   // Display-only metadata for the progress page and the "your analyses"
   // list. The storage path never uses the name, and the size shown to the
   // user is re-read from storage by the route.

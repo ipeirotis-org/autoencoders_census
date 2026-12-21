@@ -24,6 +24,7 @@ import { StageIndicator } from "@/components/progress/StageIndicator";
 import { DualProgressBar } from "@/components/progress/DualProgressBar";
 import { JobMetadata } from "@/components/progress/JobMetadata";
 import { OutlierTable } from "@/components/results/OutlierTable";
+import { SurveySignalsPanel } from "@/components/results/SurveySignalsPanel";
 import { ReconstructionErrorHistogram } from "@/components/results/ReconstructionErrorHistogram";
 import { DeleteJobDialog } from "@/components/results/DeleteJobDialog";
 import { ShareLink } from "@/components/results/ShareLink";
@@ -104,7 +105,7 @@ function NotAvailable() {
   );
 }
 
-function ColumnSummary({ stats }: { stats: PublicJob["stats"] }) {
+function ColumnSummary({ stats, timeColumn }: { stats: PublicJob["stats"]; timeColumn?: string }) {
   const kept: Array<{ name: string }> = Array.isArray(stats?.kept_columns) ? stats.kept_columns : [];
   const ignored: Array<{ name: string; unique_values?: number }> = Array.isArray(stats?.ignored_columns)
     ? stats.ignored_columns
@@ -133,14 +134,16 @@ function ColumnSummary({ stats }: { stats: PublicJob["stats"] }) {
             Which columns were set aside, and why
           </summary>
           <p className="mt-2">
-            Only columns with 2 to 9 distinct values are analyzed. These had a single value or too
-            many (IDs, free text, timestamps, continuous measures):
+            Aletheia scores questions with 2 to 9 distinct values.
+            {timeColumn && " The response time column is reserved for review."}
           </p>
           <ul className="mt-2 flex flex-wrap gap-1.5">
             {ignored.map((column) => (
               <li key={column.name} className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono">
                 {column.name}
-                {typeof column.unique_values === "number" && (
+                {column.name === timeColumn ? (
+                  <span className="font-sans text-slate-600"> (response time)</span>
+                ) : typeof column.unique_values === "number" && (
                   <span className="text-slate-400"> ({column.unique_values})</span>
                 )}
               </li>
@@ -332,7 +335,7 @@ export default function JobProgress() {
 
       {job.status === "complete" && (
         <>
-          <ColumnSummary stats={job.stats} />
+          <ColumnSummary stats={job.stats} timeColumn={job.surveySignals?.timing?.column} />
 
           <div className="flex flex-wrap items-center gap-3">
             {filesGone ? (
@@ -354,6 +357,8 @@ export default function JobProgress() {
               <Link to="/">Analyze another file</Link>
             </Button>
           </div>
+
+          <SurveySignalsPanel signals={job.surveySignals} />
 
           {job.errorHistogram && (
             <ReconstructionErrorHistogram histogram={job.errorHistogram} modelType={job.modelType} />

@@ -3,13 +3,23 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight } from "lucide-react";
 import { fetchSampleCatalog } from "@/utils/samples";
 import { formatCount, formatShare } from "@/utils/format";
+import { ResearchBenchmarks } from "./ResearchBenchmarks";
+
+export function SampleGallery() {
+  return (
+    <div id="samples" className="scroll-mt-6 space-y-8">
+      <SampleCards />
+      <ResearchBenchmarks />
+    </div>
+  );
+}
 
 /**
  * Cards for the pre-processed sample analyses. They load from static JSON,
- * so they work before the visitor has uploaded anything, and the section
- * disappears entirely if no samples are deployed.
+ * so the cards can be omitted if no samples are deployed. The independent
+ * research benchmarks below them are available either way.
  */
-export function SampleGallery() {
+function SampleCards() {
   const { data: samples = [], isLoading } = useQuery({
     queryKey: ["samples"],
     queryFn: fetchSampleCatalog,
@@ -19,7 +29,7 @@ export function SampleGallery() {
   if (isLoading || samples.length === 0) return null;
 
   return (
-    <section id="samples" aria-labelledby="samples-heading" className="scroll-mt-6">
+    <section aria-labelledby="samples-heading">
       <h2 id="samples-heading" className="text-xl font-semibold tracking-tight text-slate-900">
         See it on real surveys first
       </h2>

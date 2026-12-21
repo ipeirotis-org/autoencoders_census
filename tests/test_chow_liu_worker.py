@@ -196,7 +196,7 @@ class TestChowLiuLocalWorker:
             "row", "row_id",
             "q1", "q1 (predicted)", "q2", "q2 (predicted)",
             "q3", "q3 (predicted)", "q4", "q4 (predicted)",
-            "reconstruction_error",
+            "straightlined", "auto_rpr", "reconstruction_error",
         ]
         assert len(export) == 130
         assert export["reconstruction_error"].is_monotonic_decreasing
@@ -204,6 +204,35 @@ class TestChowLiuLocalWorker:
         first = export.iloc[0]
         assert first["row_id"] == outliers[0]["data"]["row_id"]
         assert first["row"] == outliers[0]["row"]
+
+    def test_time_only_for_review_and_kept_in_full_export(self):
+        import worker
+
+        raw = pd.read_csv(io.BytesIO(_make_survey_csv_bytes()))
+        raw["Time (s)"] = [10, 20] * 65
+        mock_db, _, state, _ = _make_mock_firestore_harness("timed")
+        storage = _make_mock_storage(raw.to_csv(index=False).encode())
+        with patch.object(worker, "db", mock_db), patch.object(
+            worker.storage, "Client", return_value=storage
+        ), patch.object(worker, "is_job_canceled", return_value=False):
+            worker.process_upload_local(
+                "timed", "test-bucket", "uploads/u1/survey.csv", MagicMock(),
+                model_type="chow_liu", response_time_column="Time (s)",
+            )
+        assert state["status"] == "complete"
+        assert state["surveySignals"]["timing"]["median_seconds"] == 15
+        assert state["surveySignals"]["dependency"]["columns_used"] == 4
+        assert [d["name"] for d in state["stats"]["ignored_columns"]] == ["row_id", "Time (s)"]
+        upload = storage.bucket.return_value.blob.return_value.upload_from_string
+        exported = pd.read_csv(io.StringIO(upload.call_args.args[0]))
+        assert len(exported) == 130
+        assert "Time (s) (predicted)" not in exported
+        assert (exported["response_seconds"] == exported["Time (s)"]).all()
+        assert set(exported["time_percentile"]) == {25, 75}
+        for record in state["outliers"]:
+            assert record["response_seconds"] == raw.at[record["row"] - 1, "Time (s)"]
+            assert record["auto_rpr"] is None
+            assert all(c["column"] != "Time (s)" for c in record["contributions"])
 
     def test_process_upload_local_chow_liu_survives_a_failed_export(self):
         """The export is best effort: a storage failure must not fail the job."""
@@ -262,6 +291,7 @@ class TestChowLiuLocalWorker:
             "bucket": "test-bucket",
             "file": "uploads/u1/survey.csv",
             "modelType": "chow_liu",
+            "responseTimeColumn": "Time (s)",
         }
         msg = MagicMock()
         msg.message_id = "msg-cb-1"
@@ -279,6 +309,7 @@ class TestChowLiuLocalWorker:
                 msg,
                 model_preset=None,
                 model_type="chow_liu",
+                response_time_column="Time (s)",
             )
 
         with patch.object(worker, "check_idempotency", return_value=False), \
@@ -293,6 +324,7 @@ class TestChowLiuLocalWorker:
                 msg,
                 model_preset=None,
                 model_type="chow_liu",
+                response_time_column="Time (s)",
             )
 
 
@@ -326,6 +358,7 @@ class TestChowLiuVertexTask:
         result = captured_sets[0]
         assert result["status"] == "complete"
         assert result["modelType"] == "chow_liu"
+        assert result["surveySignals"]["dependency"]["columns_used"] == 4
         assert len(result["outliers"]) == 100
         first = result["outliers"][0]
         assert "data" in first and "reconstruction_error" in first and "contributions" in first
@@ -336,3 +369,26 @@ class TestChowLiuVertexTask:
             encoding="utf-8"
         )
         assert "'--model-type'" in task_src or '"--model-type"' in task_src
+
+def test_invalid_times_ties_and_signal_header_collisions():
+    import worker
+    from survey_review import build_review, review_row
+
+    df = pd.DataFrame({"time": [20, 10, "10", 0, -1, None, "bad", np.inf],
+                       "auto_rpr": range(8), "auto_rpr (signal)": range(8)})
+    df.index = range(10, 18)
+    summary, rows = build_review(df, ["auto_rpr"], "time")
+    assert summary["timing"]["valid_rows"] == 3
+    assert summary["timing"]["median_seconds"] == 10
+    assert np.allclose(rows.time_percentile.iloc[:3], [250 / 3, 100 / 3, 100 / 3])
+    for i in range(3, 8):
+        record = review_row(rows, i)
+        assert record["response_seconds"] is None and record["time_percentile"] is None
+        json.dumps(record, allow_nan=False)
+    df["reconstruction_error"] = range(8)
+    out = worker.build_results_export(df, None, row_signals=rows)
+    assert out["auto_rpr"].tolist() == list(reversed(range(8)))
+    assert out["auto_rpr (signal 2)"].isna().all()
+    assert "--response-time-column=Time (s)" in worker._build_vertex_training_args(
+        "id", "bucket", "file", response_time_column="Time (s)"
+    )

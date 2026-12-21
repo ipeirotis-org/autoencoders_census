@@ -1,6 +1,14 @@
 
 # TASKS.md -- Product Launch for Survey Outlier Detection
 
+## Survey review and external benchmarks
+
+- [x] Keep Chow-Liu as the web default and report the strength of item associations using separate halves of the sample.
+- [x] Add complete straightlining, optional elapsed seconds and experimental resampled personal reliability with inferred item groups and scoring directions. Include row diagnostics in exports and preserve the original model ranking.
+- [x] Show aggregate Big Five and HEXACO comparisons with references, shared controls and the limits of instruction labels.
+- [ ] Validate association cutoffs and inferred scoring keys on additional independent questionnaires. Compare against keyed RPR on identical rows and report the frequency and condition mix of missing scores.
+- [ ] Confirm dataset redistribution terms before adding downloadable participant examples.
+
 ## 1. Stabilize the Core Pipeline
 
 ### ~~1.1 Unify data-loading return format~~ DONE
