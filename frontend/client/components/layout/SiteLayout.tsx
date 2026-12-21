@@ -9,6 +9,7 @@ import { Link, useLocation, useNavigate, useNavigationType } from "react-router-
 import { Button } from "@/components/ui/button";
 import { useCurrentUser } from "@/hooks/useCurrentUser";
 import { logout as logoutRequest } from "@/utils/auth";
+import { authors, publications } from "@/utils/research";
 
 /** `/signin?next=<where the visitor is now>` so they land back here. */
 export function useSignInHref(): string {
@@ -57,10 +58,10 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   return (
     <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
       <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-4 px-4">
+        <div className="mx-auto flex min-h-14 max-w-5xl flex-wrap items-center justify-between gap-x-2 gap-y-1 px-3 py-2 sm:px-4">
           <Link to="/" className="flex items-center gap-2.5" aria-label="Aletheia home">
             <img src="/aletheia_mark.png" alt="" className="h-8 w-auto" />
-            <span className="text-lg font-semibold tracking-tight">Aletheia</span>
+            <span className="hidden text-lg font-semibold tracking-tight min-[420px]:inline">Aletheia</span>
           </Link>
           <nav className="flex items-center gap-1 text-sm sm:gap-3">
             <Link
@@ -68,6 +69,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
               className="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
             >
               Samples
+            </Link>
+            <Link
+              to="/#benchmarks"
+              className="rounded-md px-2 py-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            >
+              Benchmarks
             </Link>
             {user ? (
               <>
@@ -91,6 +98,15 @@ export function SiteLayout({ children }: { children: ReactNode }) {
 
       <footer className="border-t border-slate-200 bg-white">
         <div className="mx-auto max-w-5xl px-4 py-5 text-xs leading-relaxed text-slate-500">
+          <div className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-slate-700">
+            <span>Research by {authors}</span>
+            {publications.map(({ label, title, url }) => (
+              <a key={url} href={url} title={title} target="_blank" rel="noopener noreferrer"
+                className="font-medium text-blue-700 hover:underline">
+                {label}
+              </a>
+            ))}
+          </div>
           Uploaded files are deleted after 7 days. Results from uploads made without an account
           stop being available at the same time, and you can delete either sooner from the
           results page. A high score marks a row for review; unusual answers also come from

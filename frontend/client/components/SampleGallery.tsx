@@ -31,12 +31,11 @@ function SampleCards() {
   return (
     <section aria-labelledby="samples-heading">
       <h2 id="samples-heading" className="text-xl font-semibold tracking-tight text-slate-900">
-        See it on real surveys first
+        Explore three sample analyses
       </h2>
       <p className="mt-1 max-w-3xl text-sm text-slate-600">
-        These public survey datasets have already been analyzed. Each one comes with its own
-        attention check or screen, so you can see how the rows flagged here line up with respondents
-        the survey itself had reason to doubt.
+        See which responses Aletheia’s Chow–Liu model ranks highest and how they compare with
+        each survey’s own quality checks. These examples use the current app settings.
       </p>
       <ul className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
         {samples.map((sample) => (
