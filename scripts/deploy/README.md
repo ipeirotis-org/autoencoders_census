@@ -104,7 +104,7 @@ Job documents written by a newer version have extra fields that an older server 
 
 Off unless `EMAIL_NOTIFICATIONS_ENABLED=true` is set on `api` and the worker has its mail settings. Production sends through Postmark (`notifications.py` lists every setting, including the SMTP alternative).
 
-Status on 2026-12-20: steps 1 to 3 were run and the worker has its mail settings, but Postmark refused the first message with `HTTP 403, Postmark error 1480` (see the table below), so `EMAIL_NOTIFICATIONS_ENABLED` is back to `false` on `api` and the scheduled sweep has not been created. Once Postmark accepts the worker's requests, set the variable to `true` and continue from step 4.
+On in production since 2026-12-22. The first attempt, on 2026-12-20, was refused with `HTTP 403, Postmark error 1480` (see the table below): the Postmark account had an IP allowlist, which also covered this application's own server because that server had no ranges. The owner switched the account's allowlist off, and messages have gone through since. To switch email off again: `gcloud run services update api --region=us-central1 --update-env-vars=EMAIL_NOTIFICATIONS_ENABLED=false`. Deploys keep the setting.
 
 ### Switching it on
 
@@ -132,9 +132,17 @@ Status on 2026-12-20: steps 1 to 3 were run and the worker has its mail settings
 
    `MAIL_FROM_NAME` (default `Aletheia`) and `MAIL_STREAM` (default `outbound`) are optional.
 
+   To try it before visitors see the option, switch it on in a revision without traffic, run step 5 against the candidate address, then send traffic to it. Use a script that sends `Origin: https://aletheia.stern.nyu.edu`: a browser opening the candidate address gets 500 for the page's own files, because the server accepts only the public site's origin.
+
+   ```bash
+   gcloud run services update api --region=us-central1 --no-traffic --tag=candidate \
+     --update-env-vars=EMAIL_NOTIFICATIONS_ENABLED=true
+   gcloud run services update-traffic api --region=us-central1 --to-latest
+   ```
+
 4. **The scheduled sweep** below.
 
-5. **One real message.** Upload a file, ask for the email, and look for `Notification sent for job` in the worker log. In Postmark's activity the message carries the tag `analysis-ready`, with open and link tracking off.
+5. **One message.** Upload a file, ask for the email (`test@blackhole.postmarkapp.com` is accepted and discarded by Postmark, so no inbox is needed), and look for `Notification sent for job` in the worker log. In Postmark's activity the message carries the tag `analysis-ready`, with open and link tracking off.
 
 ### When a message is not sent
 
@@ -151,7 +159,7 @@ The worker log and the job's `notifyError` field carry the HTTP status and Postm
 
 Everything except 406 is tried three times, 2 and then 4 minutes apart, on the next sweeps.
 
-For error 1480 there are two ways out, both on the Postmark side first. Ranges set on a Postmark server replace the account's ranges for that server, and a server with no ranges under an account with none is unrestricted, so a Postmark server of this application's own, without ranges, accepts requests from anywhere. Otherwise the worker needs a fixed outbound address (below) and that address has to be added to the allowlist. Cloud Run's shared outbound addresses cannot be listed. Postmark documents that the allowlist covers API sends only and not its SMTP endpoint; sending by SMTP to get past a restriction someone set on purpose is their decision to make, not a default.
+For error 1480 there are two ways out, both on the Postmark side first. Ranges set on a Postmark server replace the account's ranges for that server, and a server with no ranges under an account with none is unrestricted, so a Postmark server of this application's own, without ranges, accepts requests from anywhere, but only while the account has none: check Account, then IP Allowlist, as well as the server's page. The API's refusal text names the address it saw, and `GET https://api.postmarkapp.com/server` with the token shows which server the token belongs to. Otherwise the worker needs a fixed outbound address (below) and that address has to be added to the allowlist. Cloud Run's shared outbound addresses cannot be listed. Postmark documents that the allowlist covers API sends only and not its SMTP endpoint; sending by SMTP to get past a restriction someone set on purpose is their decision to make, not a default.
 
 If 403 keeps coming back, give the worker a fixed outbound address. These commands have not been tried on this project, and Cloud NAT and a reserved address are billed while they exist:
 
@@ -171,7 +179,7 @@ Nothing runs on the worker between requests, so it sends due messages from insid
 - **At the end of each delivery.** This covers the job that just ran in the container.
 - **On `POST /notifications/sweep`.** This runs no job; it sends whatever is due. It covers a job that finishes later on Vertex AI (`WORKER_MODE=vertex`) and a message left pending after a failed attempt, neither of which another upload is guaranteed to follow.
 
-The second needs a caller. When email is switched on, create a Cloud Scheduler job for it. The Cloud Scheduler API was not enabled in the project on 2026-12-19, and this job has not been created or tried:
+The second needs a caller: the Cloud Scheduler job `email-notification-sweep`, created on 2026-12-22 with these commands. Its first run can start a few minutes after it is created.
 
 ```bash
 P=autoencoders-census
